@@ -10,6 +10,7 @@ A focused water-intake tracker for Android, built with Capacitor. Reminders reac
 - Pace indicator, streak, 7/14/30-day history chart, fix or backfill any day
 - Daily reminders on a schedule you choose, with +250 ml and +500 ml buttons on the notification
 - Home-screen widgets: a 2x1 with a wave water level, today's total and a one-tap add button, and a 1x1 one-tap button. They show the same percentage as the app
+- Health tab: a total 0 to 100 score from your Galaxy Fit3 data (see below)
 - Light, dark or automatic theme, JSON backup and restore, data stays on the phone
 
 ## Home-screen widgets
@@ -34,7 +35,21 @@ The Fit3 cannot run third-party apps. It mirrors phone notifications:
 2. Band settings, Notifications, App notifications, switch on Hydrate+.
 3. Wear the band. Optional: enable "Show alerts even when phone in use".
 
-Logging is done on the phone. There is no sync to Samsung Health (its Health Connect support does not include hydration).
+Water logging is done on the phone. Samsung Health does not share hydration through Health Connect, so water stays in Hydrate+.
+
+## Health tab (Android app only)
+Reads your Fit3 data through Samsung Health and Android Health Connect. Read-only: Hydrate+ never writes to Health Connect, and the data stays on the phone.
+- Data read: steps, distance, calories, exercise sessions, sleep, heart rate, blood oxygen.
+- Setup: keep the Fit3 synced in Samsung Health (Settings, Health Connect sharing on), open the Health tab, tap Connect, allow all types.
+- Reads happen only while the app is open. Open Samsung Health first so the band syncs, then tap Refresh.
+- **Score:** each day is 0 to 100 from up to four parts, and the headline is the mean of the last 7 full days (needs 3 scored days).
+  - Hydration (25%): water vs that day's goal
+  - Activity (25%): 60% steps vs goal (8,000), 40% exercise minutes in the past 7 days vs goal (300)
+  - Sleep (30%): 70% time asleep vs target (7.5 h), 30% bedtime vs target (23:00)
+  - Vitals (20%): 60% resting heart rate vs your own 14-day median, 40% average blood oxygen
+  - Parts with no data are skipped and the weights rescale. Targets and weights are editable in Settings.
+- Not a medical measurement. Wrist sensors can misread.
+- Needs Android 8.0 or newer (minSdk 26). Code: `www/health.js` (score engine) and `HealthBridgePlugin.kt` (Health Connect reader).
 
 ## Build (GitHub Actions)
 Push to `main` or run the **Build Android APK** workflow. Add these repository secrets to publish a signed release:

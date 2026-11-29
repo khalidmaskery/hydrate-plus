@@ -249,3 +249,33 @@ textarea { width: 100%; min-height: 160px; font-size: 16px; font-family: ui-mono
 
 .tip .dismiss { margin-left: auto; align-self: flex-start; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); font-size: 20px; flex: none; }
 .tip .btn.sm { margin-top: 8px; }
+
+/* ---------- health tab ---------- */
+.hero.health { padding-top: 16px; }
+.gauge { width: 200px; height: 200px; display: block; margin: 4px auto 0; }
+.gauge .g-track { fill: none; stroke: var(--line); stroke-width: 16; }
+.gauge .g-arc { fill: none; stroke: var(--accent); stroke-width: 16; stroke-linecap: round; transition: stroke-dashoffset 1s cubic-bezier(.22, .8, .25, 1); }
+.gauge.great .g-arc { stroke: var(--good); }
+.gauge.good .g-arc { stroke: var(--accent); }
+.gauge.fair .g-arc { stroke: var(--warn); }
+.gauge.low .g-arc { stroke: var(--bad); }
+.gauge .g-num { font-size: 56px; font-weight: 800; fill: var(--text); letter-spacing: -2px; }
+.gauge .g-of { font-size: 13px; font-weight: 700; fill: var(--muted); }
+.comp { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.comp:last-child { border-bottom: 0; }
+.comp .row { margin-bottom: 6px; }
+.comp .t { font-weight: 700; }
+.comp .dv { font-weight: 800; font-variant-numeric: tabular-nums; }
+.comp .d { margin-top: 6px; font-size: 13.5px; }
+.meter i.b-great { background: linear-gradient(90deg, #12A150, #3FD07E); }
+.meter i.b-good { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.meter i.b-fair { background: linear-gradient(90deg, #D9831F, #F1B25A); }
+.meter i.b-low { background: linear-gradient(90deg, #D93A3A, #F27A7A); }
+.chart .sbar { fill: var(--accent); }
+.chart .sbar.great { fill: var(--good); }
+.chart .sbar.fair { fill: var(--warn); }
+.chart .sbar.low { fill: var(--bad); }
+.chart .sbar.na { fill: var(--line); }
+.how { margin: 8px 0; padding-left: 18px; font-size: 14.5px; }
+.how li { margin: 4px 0; }
+#nav button { font-size: 11px; }
