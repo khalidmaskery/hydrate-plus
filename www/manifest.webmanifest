@@ -1,16 +1,31 @@
 {
-  "name": "Hydrate+",
-  "short_name": "Hydrate+",
-  "description": "Track your daily water intake.",
+  "name": "Health+",
+  "short_name": "Health+",
+  "description": "A daily health score from your Galaxy Fit3, plus water tracking.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F1F6FD",
-  "theme_color": "#1B6BFF",
+  "background_color": "#F4F2FB",
+  "theme_color": "#4A1FCB",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

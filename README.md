@@ -1,24 +1,34 @@
-# Hydrate+
+# Health+
 
-A focused water-intake tracker for Android, built with Capacitor. Reminders reach a Samsung Galaxy Fit3 through notification mirroring.
+A personal health app for Android, built with Capacitor. Its Home screen is a 0 to 100 health score from a Samsung Galaxy Fit3 (via Samsung Health and Health Connect). Hydration tracking, reminders and widgets are one section of it.
+
+Formerly Hydrate+. The Android package id is still `com.hydrateplus.app`, so new versions install over old ones and keep your data.
+
+## Screens
+- **Home:** the score dial (Move, Heart, Sleep and Water each fill one quarter), three band tiles (steps today, last night's sleep, resting heart rate), a Hydration section with quick-add buttons, and tips
+- **Hydration:** the full water tracker
+- **Trends:** daily health score, what makes up the score, and water history
+- **Reminders** and **Settings** (score targets and weights, water goal, widgets, backup)
+
+## Design
+Deep violet hero with a four-colour dial: Move orange `#FF7A1A`, Heart pink `#FF3D7F`, Sleep violet `#7C5CFF`, Water blue `#0AA5F0`. Headings and numbers use Bricolage Grotesque (bundled in `www/fonts`, SIL Open Font License), so the app works offline. Light, dark and automatic themes.
 
 ## Features
-- Animated water-drop progress toward a daily goal (default 3.5 L)
+- Water: animated water-drop progress toward a daily goal (default 3.5 L)
 - One-tap quick-add sizes (editable), custom amounts, undo, and a daily log
 - Drink types: water, ORS, soup, laban, tea/coffee, with an electrolyte tracker
 - Workout and hot-day bonus on the goal
 - Pace indicator, streak, 7/14/30-day history chart, fix or backfill any day
 - Daily reminders on a schedule you choose, with +250 ml and +500 ml buttons on the notification
 - Home-screen widgets: a 2x1 with a wave water level, today's total and a one-tap add button, and a 1x1 one-tap button. They show the same percentage as the app
-- Health tab: a total 0 to 100 score from your Galaxy Fit3 data (see below)
 - Light, dark or automatic theme, JSON backup and restore, data stays on the phone
 
 ## Home-screen widgets
 Two standard Android widgets that work on Samsung One UI:
-- **Hydrate+ progress (2x1):** wave level and total for today, tap the button to add water (default 250 ml, editable in Settings), tap the left side to open the app.
-- **Hydrate+ button (1x1):** tap anywhere to add water; the wave shows today's percentage.
+- **Health+ water (2x1):** wave level and total for today, tap the button to add water (default 250 ml, editable in Settings), tap the left side to open the app.
+- **Health+ water button (1x1):** tap anywhere to add water; the wave shows today's percentage.
 
-Add one from Settings in the app, or touch and hold the home screen, tap Widgets, choose Hydrate+.
+Add one from Settings in the app, or touch and hold the home screen, tap Widgets, choose Health+.
 Water added from a widget is queued on the phone and merged into the app log the next time the app opens, so nothing is lost. The wave updates on every tap but does not animate continuously (Android widgets cannot run animations).
 
 Code: `HydrateStore` (shared prefs), `WidgetRenderer` (draws the wave bitmap), `BaseWidget`/`HydrateWidgetWide`/`HydrateWidgetSmall`, and `HydrateBridgePlugin` (the link to the web app).
@@ -32,15 +42,15 @@ Code: `HydrateStore` (shared prefs), `WidgetRenderer` (draws the wave bitmap), `
 ## Galaxy Fit3
 The Fit3 cannot run third-party apps. It mirrors phone notifications:
 1. Open Galaxy Wearable, select the Fit3.
-2. Band settings, Notifications, App notifications, switch on Hydrate+.
+2. Band settings, Notifications, App notifications, switch on Health+.
 3. Wear the band. Optional: enable "Show alerts even when phone in use".
 
-Water logging is done on the phone. Samsung Health does not share hydration through Health Connect, so water stays in Hydrate+.
+Water logging is done on the phone. Samsung Health does not share hydration through Health Connect, so water stays in Health+.
 
-## Health tab (Android app only)
-Reads your Fit3 data through Samsung Health and Android Health Connect. Read-only: Hydrate+ never writes to Health Connect, and the data stays on the phone.
+## Health score (Android app only)
+Reads your Fit3 data through Samsung Health and Android Health Connect. Read-only: Health+ never writes to Health Connect, and the data stays on the phone.
 - Data read: steps, distance, calories, exercise sessions, sleep, heart rate, blood oxygen.
-- Setup: keep the Fit3 synced in Samsung Health (Settings, Health Connect sharing on), open the Health tab, tap Connect, allow all types.
+- Setup: keep the Fit3 synced in Samsung Health (Settings, Health Connect sharing on), open Home, tap Connect, allow all types.
 - Reads happen only while the app is open. Open Samsung Health first so the band syncs, then tap Refresh.
 - **Score:** each day is 0 to 100 from up to four parts, and the headline is the mean of the last 7 full days (needs 3 scored days).
   - Hydration (25%): water vs that day's goal

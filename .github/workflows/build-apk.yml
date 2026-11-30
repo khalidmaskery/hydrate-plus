@@ -81,19 +81,19 @@ jobs:
             fi
             export KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
             ./gradlew assembleRelease --no-daemon > build.log 2>&1 || { report; exit 1; }
-            cp app/build/outputs/apk/release/app-release.apk ../hydrate-plus.apk
+            cp app/build/outputs/apk/release/app-release.apk ../health-plus.apk
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Signing secrets are missing, so this build is a temporary test build and is not published as a release."
             ./gradlew assembleDebug --no-daemon > build.log 2>&1 || { report; exit 1; }
-            cp app/build/outputs/apk/debug/app-debug.apk ../hydrate-plus.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../health-plus.apk
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hydrate-plus-apk
-          path: hydrate-plus.apk
+          name: health-plus-apk
+          path: health-plus.apk
           if-no-files-found: error
 
       - name: Publish the signed APK as a release
@@ -101,7 +101,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" hydrate-plus.apk \
-            --title "Hydrate+ 1.0.${{ github.run_number }}" \
-            --notes "Download hydrate-plus.apk on your Android phone and install it over the previous version. Your data is kept." \
+          gh release create "v1.1.${{ github.run_number }}" health-plus.apk \
+            --title "Health+ 1.1.${{ github.run_number }}" \
+            --notes "Download health-plus.apk on your Android phone and install it over the previous version. Your data is kept." \
             --target "${{ github.sha }}"

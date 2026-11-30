@@ -1,12 +1,14 @@
 {
   "appId": "com.hydrateplus.app",
-  "appName": "Hydrate+",
+  "appName": "Health+",
   "webDir": "www",
-  "android": { "allowMixedContent": false },
+  "android": {
+    "allowMixedContent": false
+  },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_icon",
-      "iconColor": "#1B6BFF"
+      "iconColor": "#6A3DF0"
     }
   }
 }

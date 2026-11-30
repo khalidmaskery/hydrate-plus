@@ -1,4 +1,4 @@
-/* Hydrate+ health score engine. Pure functions, no DOM, so it can be tested on its own.
+/* Health+ score engine. Pure functions, no DOM, so it can be tested on its own.
 
    The score is a transparent wellness composite, not a medical measure.
    Each day is scored 0-100 from up to four components, then the headline is the mean of the last 7 completed days.
@@ -187,7 +187,7 @@
 
   /** Plain-text weekly summary for sharing or copying. */
   function summaryText(res, todayKey) {
-    const lines = ['Hydrate+ health summary (week to ' + addDays(todayKey, -1) + ')'];
+    const lines = ['Health+ weekly summary (week to ' + addDays(todayKey, -1) + ')'];
     lines.push('Score: ' + (res.headline === null ? 'not enough data yet' : res.headline + '/100 (' + res.label + ')'));
     Object.keys(res.comps).forEach(c => { const x = res.comps[c]; if (x.score !== null) lines.push('- ' + x.name + ': ' + x.score + '/100 (' + x.days + ' days)'); });
     const r = res.readings;
