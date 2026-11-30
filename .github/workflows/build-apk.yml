@@ -97,7 +97,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the signed APK as a release
-        if: steps.build.outputs.signed == 'true'
+        if: steps.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
