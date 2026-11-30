@@ -1,6 +1,6 @@
 /* Health+ service worker: lets the web version open offline.
    Network first (so updates arrive as soon as you are online), cache as the fallback. */
-const CACHE = 'health-plus-web-v3';
+const CACHE = 'health-plus-web-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'health.js', 'fonts/bricolage.woff2', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 

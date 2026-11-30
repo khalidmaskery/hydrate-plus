@@ -1,11 +1,11 @@
-/* Health+ : a health score from the Galaxy Fit3 (via Health Connect) plus a water tracker with reminders.
+/* Health+ : readiness, sleep and activity scores from the Galaxy Fit3 (via Health Connect), plus water tracking.
    Vanilla JS, no build step. State lives in localStorage under "hydrateplus.v1". */
 (function () {
   'use strict';
 
   /* ------------------------------------------------------------------ config */
   const KEY = 'hydrateplus.v1';
-  const VERSION = '1.1';
+  const VERSION = '2.0';
   const TYPES = {
     water: { n: 'Water', i: '💧', e: false },
     ors: { n: 'ORS', i: '⚡', e: true },
@@ -35,8 +35,10 @@
     presets: [150, 250, 330, 500],
     elec: 750,
     widgetMl: 250,
-    health: { stepGoal: 8000, exMinWeek: 300, sleepH: 7.5, bedtime: '23:00', w: { hyd: 25, act: 25, sleep: 30, vit: 20 } },
+    health: { stepGoal: 8000, exMinWeek: 300, sleepH: 7.5, bedtime: '23:00', age: null, sex: '' },
     hcache: null,
+    journal: {},
+    customTags: [],
     theme: 'auto',
     type: 'water',
     days: {},
@@ -57,17 +59,48 @@
       if (Number.isFinite(h.exMinWeek) && h.exMinWeek >= 30 && h.exMinWeek <= 2000) dh.exMinWeek = Math.round(h.exMinWeek);
       if (Number.isFinite(h.sleepH) && h.sleepH >= 4 && h.sleepH <= 12) dh.sleepH = Math.round(h.sleepH * 2) / 2;
       if (/^\d{2}:\d{2}$/.test(h.bedtime)) dh.bedtime = h.bedtime;
-      if (h.w && typeof h.w === 'object') ['hyd', 'act', 'sleep', 'vit'].forEach(c => { if (Number.isFinite(h.w[c]) && h.w[c] >= 0 && h.w[c] <= 100) dh.w[c] = Math.round(h.w[c]); });
+      if (Number.isFinite(h.age) && h.age >= 13 && h.age <= 100) dh.age = Math.round(h.age);
+      if (h.sex === 'm' || h.sex === 'f') dh.sex = h.sex;
     }
     if (o.hcache && Array.isArray(o.hcache.days)) {
-      const keys = ['steps', 'distanceM', 'kcal', 'exMin', 'sleepMin', 'sleepStartMs', 'sleepEndMs', 'deepMin', 'remMin', 'hrCount', 'hrAvg', 'restHr', 'spo2Count', 'spo2Avg', 'spo2Min'];
+      const keys = ['steps', 'distanceM', 'kcal', 'exMin', 'sleepMin', 'mainSleepMin', 'napMin', 'inBedMin', 'sleepStartMs', 'sleepEndMs', 'lightMin', 'deepMin', 'remMin', 'awakeMin', 'awakeCount', 'latencyMin',
+        'hrCount', 'hrAvg', 'hrMin', 'hrMax', 'restHr', 'sleepHrAvg', 'sleepHrLow', 'sleepHrLowMs', 'spo2Count', 'spo2Avg', 'spo2Min', 'hrv'];
+      const fin = Number.isFinite;
+      const numArr = (a, n) => Array.isArray(a) && a.length === n && a.every(fin);
       d.hcache = {
-        at: Number.isFinite(o.hcache.at) ? o.hcache.at : 0,
-        latestMs: Number.isFinite(o.hcache.latestMs) ? o.hcache.latestMs : 0,
+        at: fin(o.hcache.at) ? o.hcache.at : 0,
+        latestMs: fin(o.hcache.latestMs) ? o.hcache.latestMs : 0,
         missing: Array.isArray(o.hcache.missing) ? o.hcache.missing.filter(x => typeof x === 'string') : [],
-        days: o.hcache.days.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => { const y = { date: x.date }; keys.forEach(k => { if (Number.isFinite(x[k])) y[k] = x[k]; }); return y; })
+        days: o.hcache.days.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => {
+          const y = { date: x.date };
+          keys.forEach(k => { if (fin(x[k])) y[k] = x[k]; });
+          if (x.stagesOk === true) y.stagesOk = true;
+          if (numArr(x.stepsHourly, 24)) y.stepsHourly = x.stepsHourly.slice();
+          if (Array.isArray(x.stages) && x.stages.length <= 400 && x.stages.every(a => numArr(a, 3))) y.stages = x.stages.map(a => a.slice());
+          if (Array.isArray(x.hrHourly) && x.hrHourly.length === 24 && x.hrHourly.every(a => a === null || numArr(a, 3))) y.hrHourly = x.hrHourly.map(a => (a ? a.slice() : null));
+          if (Array.isArray(x.sleepHr) && x.sleepHr.length <= 120 && x.sleepHr.every(v => v === null || fin(v))) y.sleepHr = x.sleepHr.slice();
+          return y;
+        }),
+        workouts: (Array.isArray(o.hcache.workouts) ? o.hcache.workouts : []).filter(w => w && fin(w.startMs) && fin(w.endMs) && w.endMs > w.startMs).slice(-400).map(w => {
+          const y = { startMs: w.startMs, endMs: w.endMs, type: typeof w.type === 'string' ? w.type.slice(0, 40) : 'Workout' };
+          if (typeof w.title === 'string' && w.title) y.title = w.title.slice(0, 60);
+          if (fin(w.hrAvg)) y.hrAvg = w.hrAvg;
+          if (fin(w.hrMax)) y.hrMax = w.hrMax;
+          return y;
+        }),
+        vo2: (Array.isArray(o.hcache.vo2) ? o.hcache.vo2 : []).filter(v => numArr(v, 2)).slice(-200).map(v => v.slice())
       };
     }
+    if (o.journal && typeof o.journal === 'object') {
+      Object.keys(o.journal).forEach(k => {
+        const j = o.journal[k];
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !j || typeof j !== 'object') return;
+        const tags = Array.isArray(j.tags) ? j.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 24)).slice(0, 30) : [];
+        const note = typeof j.note === 'string' ? j.note.slice(0, 1000) : '';
+        if (tags.length || note) d.journal[k] = { tags, note };
+      });
+    }
+    if (Array.isArray(o.customTags)) d.customTags = o.customTags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 24)).slice(0, 40);
     if (['auto', 'light', 'dark'].includes(o.theme)) d.theme = o.theme;
     if (TYPES[o.type]) d.type = o.type;
     if (o.days && typeof o.days === 'object') {
@@ -100,7 +133,7 @@
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } queueWidget(); }
   S = load();
 
-  const ui = { tab: 'home', sweep: true, range: 7, sheet: null, perm: 'unknown', exact: 'unknown', armed: null, hc: { status: 'unknown', granted: false, loading: false, error: null } };
+  const ui = { tab: 'home', sweep: true, sel: { ready: 0, sleep: 0, act: 0, journal: 0 }, trend: { m: 'ready', n: 30 }, range: 7, sheet: null, perm: 'unknown', exact: 'unknown', armed: null, hc: { status: 'unknown', granted: false, loading: false, error: null } };
   let lastPct = 0;
 
   /* ----------------------------------------------------------------- helpers */
@@ -227,9 +260,16 @@
   }
 
   const ICONS = {
-    home: '<path d="M3 12h4l2.5-6 4 12 2.5-6h5"/>',
+    home: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    ready: '<path d="M3 12h4l2.5-6 4 12 2.5-6h5"/>',
+    sleep: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
+    act: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    more: '<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>',
     today: '<path d="M12 3C12 3 5 11 5 15a7 7 0 0 0 14 0C19 11 12 3 12 3Z"/>',
     history: '<path d="M5 20v-6M12 20V6M19 20v-9"/>',
+    trends: '<path d="M3 17l5-5 4 3 8-8M15 7h5v5"/>',
+    journal: '<path d="M6 3h11a2 2 0 0 1 2 2v16l-3-2-3 2-3-2-3 2V5a2 2 0 0 1 1-2ZM9 8h6M9 12h6"/>',
+    workouts: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
     remind: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5v5M7 14.5v5"/>'
   };
@@ -320,27 +360,9 @@
     const avg = logged.length ? logged.reduce((a, b) => a + b, 0) / logged.length : 0;
     const hits = keys.filter(met).length;
     const best = Math.max(0, ...tots);
-    let out = '<div class="top"><div class="brand"><div><h1>Trends</h1><small>How your week is going</small></div></div></div>';
-    const connected = isNative() && ui.hc.status === 'available' && ui.hc.granted;
-    out += secHead('score', 'Health score', 'Last 7 full days');
-    if (connected) {
-      const res = healthResult();
-      const r = res.readings, cfg = res.cfg;
-      out += '<div class="card" style="margin-top:10px">' + trendSvg(res.daily) + '<p class="muted" style="margin-top:6px">' + (res.headline === null ? 'Scores appear once a day has at least two measures.' : 'Average ' + res.headline + ' out of 100.') + '</p></div>';
-      out += '<div class="card"><h3>What makes up your score</h3>' + DIAL.map(c => {
-        const x = res.comps[c];
-        return '<div class="comp ' + COMP[c].cls + '"><div class="row"><span class="t"><i class="dot"></i>' + COMP[c].n + ' <span class="wt">' + x.weight + '%</span></span><span class="dv">' + (x.score === null ? '–' : x.score) + '</span></div>' +
-          '<div class="meter"><i style="width:' + (x.score === null ? 0 : x.score) + '%"></i></div>' +
-          '<div class="d muted">' + (x.score === null ? 'No data yet' : compLine(c, r, cfg)) + '</div></div>';
-      }).join('') + '</div>';
-      out += '<div class="actions"><button class="btn" data-act="hc-summary">Copy weekly summary</button><button class="btn" data-act="hc-manage">Manage access</button></div>';
-      out += '<div class="card"><h3>How the score works</h3>' + howText() + '</div>';
-    } else {
-      out += '<div class="card" style="margin-top:10px"><p class="muted">' + (isNative() ? 'Connect your Fit3 data on the Home tab to see score trends here.' : 'Score trends need the Android app, which reads your Fit3 data.') + '</p></div>';
-    }
-    out += '<div class="scope-water">' + secHead('water', 'Hydration', null,
-      '<div class="seg" role="tablist">' + [7, 14, 30].map(n => '<button class="' + (ui.range === n ? 'on' : '') + '" data-act="range" data-n="' + n + '">' + n + 'd</button>').join('') + '</div>') +
-      '<div class="card" style="margin-top:10px">' + chartSvg(keys) + '<p class="muted" style="margin-top:6px">Green bars reached the goal. Tap a bar to see or fix that day.</p></div>' +
+    return '<div class="scope-water"><div class="top"><div class="brand"><div><h1>Water history</h1><small>Your daily totals</small></div></div>' +
+      '<div class="seg" role="tablist">' + [7, 14, 30].map(n => '<button class="' + (ui.range === n ? 'on' : '') + '" data-act="range" data-n="' + n + '">' + n + 'd</button>').join('') + '</div></div>' +
+      '<div class="card" style="margin-top:0">' + chartSvg(keys) + '<p class="muted" style="margin-top:6px">Green bars reached the goal. Tap a bar to see or fix that day.</p></div>' +
       '<div class="stats">' +
       '<div class="stat"><div class="v">' + (avg ? fmtL(avg) + ' L' : '–') + '</div><div class="l">Average per logged day</div></div>' +
       '<div class="stat"><div class="v">' + hits + ' / ' + keys.length + '</div><div class="l">Days goal reached</div></div>' +
@@ -351,7 +373,6 @@
         return '<button class="dayrow" data-act="day" data-k="' + k + '"><span class="dn">' + dayLabel(k) + '<small>' + parseKey(k).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '</small></span>' +
           '<span class="meter"><i class="' + (t >= g ? 'hit' : '') + '" style="width:' + Math.min(100, t / g * 100) + '%"></i></span><span class="dv">' + fmtL(t) + ' L</span></button>';
       }).join('') + '</div></div>';
-    return out;
   }
 
   function reminderTimes() {
@@ -432,33 +453,38 @@
   }
 
   function vSettings() {
-    return '<div class="top"><div class="brand"><div><h1>Settings</h1><small>Targets, water and data</small></div></div></div>' +
-      healthSettings() +
-      '<div class="scope-water">' + secHead('water', 'Hydration') +
-      '<div class="card" style="margin-top:10px"><h3>Daily water goal</h3><div class="row"><div class="stepper"><button data-act="goal" data-d="-250" aria-label="Decrease goal">−</button><output>' + fmtL(S.goal) + ' L</output><button data-act="goal" data-d="250" aria-label="Increase goal">+</button></div></div>' +
+    return '<div class="top"><div class="brand"><div><h1>Settings</h1><small>Profile, targets, water and data</small></div></div></div>' +
+      '<h2 class="sect">Health</h2>' + healthSettings() +
+      '<div class="scope-water"><h2 class="sect">Hydration</h2>' +
+      '<div class="card"><h3>Daily water goal</h3><div class="row"><div class="stepper"><button data-act="goal" data-d="-250" aria-label="Decrease goal">−</button><output>' + fmtL(S.goal) + ' L</output><button data-act="goal" data-d="250" aria-label="Increase goal">+</button></div></div>' +
       '<p class="muted" style="margin-top:10px">Default is 3.5 L. Set it to the amount your doctor advised.</p>' +
       '<div class="sep"></div>' +
       '<div class="set"><div><div class="t">Workout or hot day bonus</div></div><select data-set="bonus" aria-label="Bonus">' + [0, 250, 500, 750, 1000].map(n => '<option value="' + n + '"' + (S.bonus === n ? ' selected' : '') + '>+' + n + ' ml</option>').join('') + '</select></div>' +
       '<div class="set"><div><div class="t">Electrolyte target</div><div class="d">ORS, soup and laban. 0 turns it off</div></div><input type="number" inputmode="numeric" min="0" max="4000" step="50" data-set="elec" value="' + S.elec + '" aria-label="Electrolyte target ml"></div></div>' +
       '<div class="card"><h3>Quick-add sizes (ml)</h3><div class="row" style="gap:8px">' + S.presets.map((p, i) => '<input type="number" inputmode="numeric" min="25" max="2000" step="25" style="width:100%;text-align:center" data-set="preset" data-i="' + i + '" value="' + p + '" aria-label="Size ' + (i + 1) + '">').join('') + '</div></div>' +
-      widgetCard() + '</div>' + secHead('score', 'App') +
-      '<div class="card"><h3>Appearance</h3><div class="seg">' + ['auto', 'light', 'dark'].map(t => '<button class="' + (S.theme === t ? 'on' : '') + '" data-act="theme" data-t="' + t + '">' + t[0].toUpperCase() + t.slice(1) + '</button>').join('') + '</div></div>' +
+      widgetCard() + '</div><h2 class="sect">App</h2>' +
       '<div class="card"><h3>Your data</h3><p class="muted">Everything is stored on this phone only. Export a backup before changing phones.</p>' +
       '<div class="actions"><button class="btn" data-act="export">Export backup</button><button class="btn" data-act="import">Restore backup</button></div>' +
       '<div class="actions"><button class="btn danger" data-act="reset">Erase all data</button></div></div>' +
-      '<div class="card"><h3>About</h3><p class="muted">Health+ ' + VERSION + '. A wellness score and water tracker. It is not medical advice. If you have lasting dizziness, cramps or breathlessness, speak to your doctor. For chest pain, fainting or breathlessness at rest, seek emergency care.</p></div>';
+      '<div class="card"><h3>About</h3><p class="muted">Health+ ' + VERSION + '. Readiness, sleep and activity scores from your band, plus water tracking. Scores are wellness estimates, not medical measurements or advice. If you have lasting dizziness, cramps or breathlessness, speak to your doctor. For chest pain, fainting or breathlessness at rest, seek emergency care.</p></div>';
   }
 
   /* ----------------------------------------------------------------- render */
   function renderNav() {
-    const items = [['home', 'Home'], ['today', 'Hydration'], ['history', 'Trends'], ['remind', 'Reminders'], ['settings', 'Settings']];
-    $('#nav').innerHTML = items.map(([id, l]) => '<button class="' + (ui.tab === id ? 'on' : '') + '" data-act="tab" data-tab="' + id + '" aria-current="' + (ui.tab === id) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[id] + '</svg>' + l + '</button>').join('');
+    const items = [['home', 'Today'], ['ready', 'Readiness'], ['sleep', 'Sleep'], ['act', 'Activity'], ['more', 'More']];
+    const cur = navOf(ui.tab);
+    $('#nav').innerHTML = items.map(([id, l]) => '<button class="' + (cur === id ? 'on' : '') + '" data-act="tab" data-tab="' + id + '" aria-current="' + (cur === id) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[id] + '</svg>' + l + '</button>').join('');
   }
 
   function render() {
     const main = $('#main');
     const top = main.scrollTop;
-    main.innerHTML = ({ home: vHome, today: vToday, history: vHistory, remind: () => '<div class="scope-water">' + vRemind() + '</div>', settings: vSettings })[ui.tab]();
+    ENG = null;
+    const views = { home: vHome, ready: vReady, sleep: vSleep, act: vAct, more: vMore, today: vToday, history: vHistory, trends: vTrends, journal: vJournal, workouts: vWorkouts, remind: () => '<div class="scope-water">' + vRemind() + '</div>', settings: vSettings };
+    if (!views[ui.tab]) ui.tab = 'home';
+    const back = navOf(ui.tab) === 'more' && ui.tab !== 'more' ? '<button class="back" data-act="tab" data-tab="more">‹ More</button>' : '';
+    main.innerHTML = back + views[ui.tab]();
+    ui.sweep = false;
     main.scrollTop = top;
     main.dataset.tab = ui.tab;
     renderNav();
@@ -522,17 +548,28 @@
     }
   }
 
-  /* ------------------------------------------------------------- health tab */
+  /* ---------------------------------------------------------------- health */
   const HCB = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.HealthBridge) || null;
-  const bandOf = sc => (sc === null || sc === undefined ? 'na' : sc >= 85 ? 'great' : sc >= 70 ? 'good' : sc >= 50 ? 'fair' : 'low');
+  const HE = () => window.HealthEngine;
+  const MAIN_TABS = ['home', 'ready', 'sleep', 'act'];
+  const navOf = t => (MAIN_TABS.includes(t) || t === 'more' ? t : 'more');
+  const DEFAULT_TAGS = ['Late caffeine', 'Late meal', 'Big meal', 'Mounjaro dose', 'Hard workout', 'Travel', 'Stress', 'Sick', 'Nap', 'Late screen time', 'Fasting', 'Early start'];
+  const isNum = v => typeof v === 'number' && Number.isFinite(v);
+  const hm = min => (isNum(min) ? Math.floor(min / 60) + 'h ' + pad(Math.round(min % 60)) + 'm' : '–');
+  const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function healthResult() {
-    const H = window.HydrateHealth;
-    if (!H) return null;
-    const days = S.hcache ? S.hcache.days : [];
+  let ENG = null;
+  function E() {
+    if (ENG) return ENG;
     const water = k => { const d = S.days[k]; return d && d.e.length ? { total: dayTotal(d), goal: dayGoal(k) } : null; };
-    return H.compute(days, water, S.health, today());
+    const tags = {};
+    Object.keys(S.journal).forEach(k => { if (S.journal[k].tags.length) tags[k] = S.journal[k].tags; });
+    ENG = HE().compute(S.hcache || { days: [] }, water, S.health, today(), { tags });
+    return ENG;
   }
+  const connected = () => isNative() && ui.hc.status === 'available' && ui.hc.granted;
+  const selKey = v => addDays(today(), -(ui.sel[v] || 0));
 
   async function hcStatus() {
     const b = HCB();
@@ -541,28 +578,50 @@
       const r = await b.status();
       ui.hc.status = r.status || 'unavailable';
       ui.hc.granted = !!r.granted;
+      ui.hc.extraMissing = !!r.extraMissing;
       ui.hc.error = null;
     } catch (e) { ui.hc.status = 'error'; ui.hc.error = (e && e.message) || 'Could not check Health Connect'; }
   }
 
+  function mergeCache(r) {
+    const old = S.hcache || { days: [], workouts: [], vo2: [] };
+    const m = {};
+    old.days.forEach(d => { m[d.date] = d; });
+    (r.days || []).forEach(d => { if (d && d.date) m[d.date] = d; });
+    const cut = addDays(today(), -120), detailCut = addDays(today(), -13);
+    const days = Object.keys(m).sort().filter(k => k >= cut).map(k => {
+      const d = Object.assign({}, m[k]);
+      if (k < detailCut) { delete d.stages; delete d.hrHourly; delete d.sleepHr; }
+      return d;
+    });
+    const wm = {};
+    (old.workouts || []).concat(r.workouts || []).forEach(w => { if (w && isNum(w.startMs)) wm[w.startMs] = w; });
+    const vm = {};
+    (old.vo2 || []).concat(r.vo2 || []).forEach(v => { if (Array.isArray(v) && isNum(v[0])) vm[v[0]] = v; });
+    return sanitize({ hcache: {
+      at: r.generatedMs || Date.now(), latestMs: r.latestMs || 0, missing: r.missing || [], days,
+      workouts: Object.values(wm).filter(w => dkey(new Date(w.startMs)) >= cut), vo2: Object.values(vm)
+    } }).hcache;
+  }
+
+  const healthTab = () => MAIN_TABS.includes(ui.tab) || ui.tab === 'trends' || ui.tab === 'workouts' || ui.tab === 'journal';
   async function hcRefresh(opts) {
     const b = HCB();
     if (!b || ui.hc.loading) return;
     await hcStatus();
-    if (ui.hc.status !== 'available' || !ui.hc.granted) { if (ui.tab === 'home' || ui.tab === 'history') render(); return; }
-    if (!(opts && opts.force) && S.hcache && Date.now() - S.hcache.at < 2 * 60000) { if (ui.tab === 'home' || ui.tab === 'history') render(); return; }
+    if (ui.hc.status !== 'available' || !ui.hc.granted) { if (healthTab()) render(); return; }
+    if (!(opts && opts.force) && S.hcache && Date.now() - S.hcache.at < 2 * 60000) { if (healthTab()) render(); return; }
     ui.hc.loading = true;
-    if (ui.tab === 'home' || ui.tab === 'history') render();
+    if (healthTab()) render();
     try {
-      const r = await b.readSummary({ days: 21 });
-      const clean = sanitize({ hcache: { at: r.generatedMs || Date.now(), latestMs: r.latestMs || 0, missing: r.missing || [], days: r.days || [] } });
-      S.hcache = clean.hcache;
+      const r = await b.readSummary({ days: 30 });
+      S.hcache = mergeCache(r);
       save();
       ui.sweep = true;
       ui.hc.error = null;
     } catch (e) { ui.hc.error = (e && e.message) || 'Could not read health data'; }
     ui.hc.loading = false;
-    if (ui.tab === 'home' || ui.tab === 'history') render();
+    if (healthTab()) render();
   }
 
   function ago(ms) {
@@ -573,158 +632,407 @@
     return h < 24 ? h + ' h ago' : Math.round(h / 24) + ' d ago';
   }
 
-  const COMP = {
-    act: { n: 'Move', cls: 'move', ic: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', about: 'Steps against your daily goal (60%) and exercise minutes over the past 7 days against your weekly goal (40%).' },
-    vit: { n: 'Heart', cls: 'heart', ic: '<path d="M20.8 5.6a5 5 0 0 0-7.1 0L12 7.3l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21l8.8-8.3a5 5 0 0 0 0-7.1Z"/>', about: 'Resting heart rate against your own usual level from the past 14 days (60%) and average blood oxygen (40%). A resting rate near your usual scores full marks.' },
-    sleep: { n: 'Sleep', cls: 'sleep', ic: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>', about: 'Time asleep against your target (70%) and how close you went to bed to your target bedtime (30%).' },
-    hyd: { n: 'Water', cls: 'water', ic: '<path d="M12 3C12 3 5 11 5 15a7 7 0 0 0 14 0C19 11 12 3 12 3Z"/>', about: 'Water you log against that day\'s goal.' }
-  };
-  const DIAL = ['act', 'vit', 'sleep', 'hyd'];
-  const icon = c => '<span class="ti ' + COMP[c].cls + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + COMP[c].ic + '</svg></span>';
-
-  function secHead(kind, title, sub, right) {
-    return '<div class="sec">' + (kind === 'water' ? icon('hyd') : '<span class="ti score"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.home + '</svg></span>') +
-      '<div class="sec-t"><h2>' + title + '</h2>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (right || '') + '</div>';
+  /* ------------------------------------------------------------ components */
+  function ringSvg(v, cls, size, sw, label) {
+    const r = (size - sw) / 2, c = size / 2, val = isNum(v) ? Math.round(v) : null;
+    return '<svg class="ring ' + cls + (ui.sweep ? ' sweep' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" role="img" aria-label="' + label + ' ' + (val === null ? 'no data' : val) + '">' +
+      '<circle class="rt" cx="' + c + '" cy="' + c + '" r="' + r + '" stroke-width="' + sw + '"/>' +
+      (val === null ? '' : '<circle class="ra" cx="' + c + '" cy="' + c + '" r="' + r + '" stroke-width="' + sw + '" pathLength="100" style="stroke-dasharray:' + Math.max(0.5, val) + ' 100" transform="rotate(-90 ' + c + ' ' + c + ')"/>') +
+      '<text class="rn" x="' + c + '" y="' + c + '" dy=".36em" text-anchor="middle" style="font-size:' + Math.round(size * 0.33) + 'px">' + (val === null ? '–' : val) + '</text></svg>';
   }
 
-  function dialSvg(res, anim) {
-    const cx = 120, cy = 120, r = 94;
-    const pt = a => { const t = (a - 90) * Math.PI / 180; return (cx + r * Math.cos(t)).toFixed(2) + ' ' + (cy + r * Math.sin(t)).toFixed(2); };
-    const label = DIAL.map(c => COMP[c].n + ' ' + (res.comps[c].score === null ? 'no data' : res.comps[c].score)).join(', ');
-    let s = '<svg class="dial' + (anim ? ' sweep' : '') + '" viewBox="0 0 240 240" role="img" aria-label="Health score ' + (res.headline === null ? 'not ready' : res.headline) + '. ' + label + '">';
-    DIAL.forEach((c, i) => {
-      const d = 'M' + pt(i * 90 + 8) + ' A' + r + ' ' + r + ' 0 0 1 ' + pt(i * 90 + 82);
-      const v = res.comps[c].weight > 0 ? res.comps[c].score : null;
-      s += '<path class="trk" d="' + d + '"/>';
-      if (v !== null) s += '<path class="arc ' + COMP[c].cls + '" d="' + d + '" pathLength="100" style="stroke-dasharray:' + Math.max(1, v) + ' 100;animation-delay:' + (i * 110) + 'ms"/>';
-    });
-    s += '<text class="d-num" x="120" y="138" text-anchor="middle">' + (res.headline === null ? '–' : res.headline) + '</text>' +
-      '<text class="d-sub" x="120" y="164" text-anchor="middle">' + (res.headline === null ? 'building' : 'health score') + '</text></svg>';
-    return s;
+  function topBar(title, sub, right) {
+    return '<div class="top"><div class="brand"><div><h1>' + title + '</h1>' + (sub ? '<small>' + sub + '</small>' : '') + '</div></div>' + (right || '') + '</div>';
   }
 
-  const HEAD = { 'Excellent': 'Excellent week', 'Good': 'Good week', 'Fair': 'Fair week', 'Needs attention': 'Needs attention' };
+  function refreshBtn() {
+    if (!connected()) return '';
+    return '<button class="iconbtn' + (ui.hc.loading ? ' spin' : '') + '" data-act="hc-refresh" aria-label="Refresh health data"' + (ui.hc.loading ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>';
+  }
 
-  function vHome() {
-    const anim = ui.sweep; ui.sweep = false;
-    const native = isNative();
-    const connected = native && ui.hc.status === 'available' && ui.hc.granted;
-    const res = healthResult();
-    const r = res.readings, cfg = res.cfg;
-    const todayHc = connected && S.hcache ? S.hcache.days.find(d => d.date === today()) : null;
-    const nothing = !S.hcache || !S.hcache.days.some(d => d.steps || d.sleepMin || d.restHr);
-    let out = '<div class="top"><div class="brand">' + logoSvg() + '<div><h1>Health<span>+</span></h1><small>' +
-      new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + '</small></div></div>' +
-      (connected ? '<button class="iconbtn' + (ui.hc.loading ? ' spin' : '') + '" data-act="hc-refresh" aria-label="Refresh health data"' + (ui.hc.loading ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>' : '') + '</div>';
+  function dayNav(view, max) {
+    const off = ui.sel[view] || 0, k = selKey(view);
+    const lab = off === 0 ? (view === 'sleep' ? 'Last night' : 'Today') : off === 1 ? (view === 'sleep' ? 'Night before last' : 'Yesterday') : parseKey(k).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    return '<div class="dnav"><button data-act="dnav" data-v="' + view + '" data-d="1" aria-label="Previous day"' + (off >= (max || 13) ? ' disabled' : '') + '>‹</button><span>' + lab + '</span>' +
+      '<button data-act="dnav" data-v="' + view + '" data-d="-1" aria-label="Next day"' + (off === 0 ? ' disabled' : '') + '>›</button></div>';
+  }
 
-    let sub;
-    if (res.headline !== null) sub = (res.yesterday === null ? '' : 'Yesterday ' + res.yesterday + '. ') + 'Based on ' + res.daysScored + ' of the last 7 days.';
-    else if (!native) sub = 'Your full score comes from the Android app, which reads your Fit3.';
-    else if (!connected) sub = ui.hc.status === 'unknown' ? 'Checking Health Connect.' : 'Connect your Fit3 data below to start.';
-    else if (nothing) sub = 'No band readings yet. Open Samsung Health so your Fit3 syncs, then refresh.';
-    else sub = 'Needs 3 days with at least two measures. ' + res.daysScored + ' so far.';
-    out += '<section class="phero" id="hero">' + dialSvg(res, anim) +
-      '<div class="hero-h">' + (res.headline === null ? 'Building your score' : HEAD[res.label]) + '</div>' +
-      '<p class="hero-p">' + sub + '</p>' +
-      '<div class="legend">' + DIAL.map(c => '<span class="' + COMP[c].cls + '"><small><i></i>' + COMP[c].n + '</small><b>' + (res.comps[c].score === null || !res.comps[c].weight ? '–' : res.comps[c].score) + '</b></span>').join('') + '</div>' +
-      (connected && S.hcache && S.hcache.at ? '<p class="hero-sync">Synced ' + ago(S.hcache.at) + '</p>' : '') + '</section>';
+  function bar(v, cls) {
+    return '<span class="cbar ' + cls + ' ' + HE().bandOf(v) + '"><i style="width:' + (isNum(v) ? Math.max(2, v) : 0) + '%"></i></span>';
+  }
 
-    const webNote = '<div class="card"><h2>Move, sleep and heart need the Android app</h2><p class="muted">They come from your Galaxy Fit3 through Samsung Health and Health Connect, which only the Android app can read. Water logging works here.</p></div>';
-    if (!native) {
-      /* web: note is added after the hydration section */
-    } else if (ui.hc.status === 'unavailable' || ui.hc.status === 'update_required' || ui.hc.status === 'error') {
-      out += '<div class="card"><h2>Health Connect is not ready</h2><p class="muted">' + (ui.hc.status === 'update_required' ? 'Health Connect needs an update in the Play Store.' : ui.hc.status === 'error' ? (ui.hc.error || 'Something went wrong.') : 'This phone does not have Health Connect. On Android 14 and newer it is built in under Settings. On older Android, install it from the Play Store.') + '</p>' +
+  function contribCard(title, sc, names, order, valueFn, cls, missingNote) {
+    const rows = order.map(k => {
+      const v = sc ? sc.c[k] : undefined;
+      if (!isNum(v)) {
+        if (missingNote && missingNote[k]) return '<div class="crow na"><div class="ch"><span>' + names[k] + '</span><b>–</b></div><div class="cv">' + missingNote[k] + '</div></div>';
+        return '';
+      }
+      return '<div class="crow"><div class="ch"><span>' + names[k] + '</span><b class="' + HE().bandOf(v) + '">' + HE().labelOf(v) + '</b></div>' + bar(v, cls) + '<div class="cv">' + valueFn(k) + '</div></div>';
+    }).join('');
+    return '<div class="card"><h3>' + title + '</h3>' + (rows || '<p class="muted">No contributors yet for this day.</p>') + '</div>';
+  }
+
+  function statusCards() {
+    if (!isNative()) return '<div class="card"><h2>Scores need the Android app</h2><p class="muted">Readiness, sleep and activity come from your Galaxy Fit3 through Samsung Health and Health Connect, which only the Android app can read. Water logging works here.</p></div>';
+    if (ui.hc.status === 'unavailable' || ui.hc.status === 'update_required' || ui.hc.status === 'error') {
+      return '<div class="card"><h2>Health Connect is not ready</h2><p class="muted">' + (ui.hc.status === 'update_required' ? 'Health Connect needs an update in the Play Store.' : ui.hc.status === 'error' ? esc(ui.hc.error || 'Something went wrong.') : 'This phone does not have Health Connect. On Android 14 and newer it is built in under Settings. On older Android, install it from the Play Store.') + '</p>' +
         '<div class="actions"><button class="btn" data-act="hc-recheck">Check again</button></div></div>';
-    } else if (ui.hc.status !== 'unknown' && !ui.hc.granted) {
-      out += '<div class="card connect"><h2>Connect your Fit3 data</h2>' +
-        '<p class="muted">Health+ will read, and never change, these from Health Connect: steps, distance, exercise, calories, sleep, heart rate and blood oxygen. They come from the Fit3 through Samsung Health and stay on this phone.</p>' +
-        '<ol class="steps"><li><span>Keep your Fit3 synced in <b>Samsung Health</b>.</span></li><li><span>Tap <b>Connect</b> and allow the data types.</span></li><li><span>Come back here to see your score.</span></li></ol>' +
+    }
+    if (ui.hc.status !== 'unknown' && !ui.hc.granted) {
+      return '<div class="card connect"><h2>Connect your Fit3 data</h2>' +
+        '<p class="muted">Health+ reads, and never changes, your steps, exercise, calories, sleep, heart rate and blood oxygen from Health Connect. They come from the Fit3 through Samsung Health and stay on this phone.</p>' +
+        '<ol class="steps"><li><span>Keep your Fit3 synced in <b>Samsung Health</b>.</span></li><li><span>Tap <b>Connect</b> and allow the data types.</span></li><li><span>Wear the band to bed. Scores fill in over a few days.</span></li></ol>' +
         '<div class="actions"><button class="btn primary" data-act="hc-connect">Connect</button></div></div>';
     }
-    if (connected && ui.hc.error) out += '<div class="tip bad"><span class="ic">⚠️</span><p><b>Could not refresh</b>' + ui.hc.error + '</p></div>';
-    if (connected && S.hcache && S.hcache.latestMs && Date.now() - S.hcache.latestMs > 4 * 3600000) out += '<div class="tip warn"><span class="ic">⌚</span><p><b>Fit3 data is ' + ago(S.hcache.latestMs).replace(' ago', '') + ' old</b>Open Samsung Health so the band syncs, then refresh.</p></div>';
+    let out = '';
+    if (connected() && ui.hc.error) out += '<div class="tip bad"><span class="ic">⚠️</span><p><b>Could not refresh</b>' + esc(ui.hc.error) + '</p></div>';
+    if (connected() && S.hcache && S.hcache.latestMs && Date.now() - S.hcache.latestMs > 4 * 3600000) out += '<div class="tip warn"><span class="ic">⌚</span><p><b>Fit3 data is ' + ago(S.hcache.latestMs).replace(' ago', '') + ' old</b>Open Samsung Health so the band syncs, then refresh.</p></div>';
+    return out;
+  }
 
-    const steps = todayHc && Number.isFinite(todayHc.steps) ? todayHc.steps : null;
-    const stepPct = steps === null ? 0 : Math.min(100, steps / cfg.stepGoal * 100);
-    const lastHr = connected && S.hcache ? S.hcache.days.filter(d => Number.isFinite(d.restHr)).pop() : null;
-    if (native) out += '<div class="tiles">' +
-      '<button class="tile move wide" data-act="comp" data-c="act"><span class="tt">' + icon('act') + 'Move</span>' +
-      '<span class="tv">' + (steps === null ? '–' : fmtMl(steps)) + '<small>steps today</small></span>' +
-      '<span class="tbar" aria-hidden="true"><i style="width:' + stepPct + '%"></i></span>' +
-      '<span class="tl">' + (steps === null ? 'Goal ' + fmtMl(cfg.stepGoal) + ' steps' : (steps >= cfg.stepGoal ? 'Goal reached' : fmtMl(cfg.stepGoal - steps) + ' to your goal')) + (r.exMinWeek === null ? '' : '. Exercise ' + Math.round(r.exMinWeek) + ' of ' + cfg.exMinWeek + ' min this week') + '</span></button>' +
-      '<button class="tile sleep" data-act="comp" data-c="sleep"><span class="tt">' + icon('sleep') + 'Sleep</span>' +
-      '<span class="tv">' + (todayHc && todayHc.sleepMin ? Math.floor(todayHc.sleepMin / 60) + '<small>h</small>' + String(todayHc.sleepMin % 60).padStart(2, '0') + '<small>m</small>' : '–') + '</span>' +
-      '<span class="tl">Last night' + (r.sleepH === null ? '' : '<br>' + (Math.round(r.sleepH * 10) / 10) + ' h average') + '</span></button>' +
-      '<button class="tile heart" data-act="comp" data-c="vit"><span class="tt">' + icon('vit') + 'Heart</span>' +
-      '<span class="tv">' + (lastHr ? Math.round(lastHr.restHr) + '<small>bpm</small>' : '–') + '</span>' +
-      '<span class="tl">Resting rate' + (r.spo2 === null ? '' : '<br>Blood oxygen ' + Math.round(r.spo2) + '%') + '</span></button></div>';
+  /* ---------------------------------------------------------------- charts */
+  function hrDayChart(hh, rest) {
+    if (!Array.isArray(hh) || !hh.some(Boolean)) return '';
+    const W = 320, H = 130, L = 26, R = 6, T = 10, B = 20, pw = W - L - R, ph = H - T - B;
+    const vals = hh.filter(Boolean);
+    const lo = Math.max(30, Math.min(...vals.map(x => x[1])) - 5), hi = Math.max(...vals.map(x => x[2])) + 5;
+    const x = i => L + pw * (i + 0.5) / 24, y = v => T + ph - (v - lo) / (hi - lo) * ph;
+    let band = '', line = '', s = '<svg class="chart hr" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Heart rate by hour">';
+    const runs = [];
+    let cur = [];
+    hh.forEach((v, i) => { if (v) cur.push(i); else if (cur.length) { runs.push(cur); cur = []; } });
+    if (cur.length) runs.push(cur);
+    runs.forEach(run => {
+      band += '<path class="band" d="M' + run.map(i => x(i).toFixed(1) + ' ' + y(hh[i][2]).toFixed(1)).join(' L') + ' L' + run.slice().reverse().map(i => x(i).toFixed(1) + ' ' + y(hh[i][1]).toFixed(1)).join(' L') + 'Z"/>';
+      line += '<path class="line" d="M' + run.map(i => x(i).toFixed(1) + ' ' + y(hh[i][0]).toFixed(1)).join(' L') + '"/>';
+    });
+    if (isNum(rest)) s += '<line class="ref" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(rest).toFixed(1) + '" y2="' + y(rest).toFixed(1) + '"/>';
+    s += band + line;
+    s += '<text x="' + (L - 4) + '" y="' + (T + 4) + '" text-anchor="end">' + Math.round(hi) + '</text><text x="' + (L - 4) + '" y="' + (T + ph) + '" text-anchor="end">' + Math.round(lo) + '</text>';
+    [0, 6, 12, 18].forEach(h => { s += '<text x="' + x(h).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle">' + pad(h) + ':00</text>'; });
+    return s + '</svg>';
+  }
 
-    const k = today(), wt = dayTotal(S.days[k]), wg = dayGoal(k), wp = Math.min(100, wt / wg * 100);
-    out += '<section class="wsub scope-water">' + secHead('water', 'Hydration', fmtL(wt) + ' of ' + fmtL(wg) + ' L today', '<button class="btn sm" data-act="tab" data-tab="today">Open</button>') +
-      '<div class="wbar" role="img" aria-label="' + Math.round(wp) + ' percent of today\'s water goal"><i style="width:' + wp + '%"></i><span>' + Math.round(wp) + '%</span></div>' +
+  const STAGE = { 0: ['Awake', 0, 'aw'], 3: ['REM', 1, 'rem'], 1: ['Light', 2, 'li'], 4: ['Asleep', 2, 'as'], 2: ['Deep', 3, 'de'] };
+  function hypnogram(d) {
+    if (!d || !Array.isArray(d.stages) || !d.stages.length || !isNum(d.inBedMin)) return '';
+    const W = 320, H = 150, L = 44, R = 6, T = 6, B = 22, pw = W - L - R, rowH = (H - T - B) / 4, tot = Math.max(1, d.inBedMin);
+    let s = '<svg class="chart hyp" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Sleep stages through the night">';
+    ['Awake', 'REM', 'Light', 'Deep'].forEach((n, i) => { s += '<text x="0" y="' + (T + rowH * i + rowH / 2 + 3).toFixed(1) + '">' + n + '</text><line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + (T + rowH * (i + 1)).toFixed(1) + '" y2="' + (T + rowH * (i + 1)).toFixed(1) + '"/>'; });
+    d.stages.forEach(seg => {
+      const st = STAGE[seg[2]] || STAGE[4];
+      const x = L + seg[0] / tot * pw, w = Math.max(1, seg[1] / tot * pw);
+      s += '<rect class="st ' + st[2] + '" x="' + x.toFixed(1) + '" y="' + (T + rowH * st[1] + 3).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (rowH - 6).toFixed(1) + '" rx="2"/>';
+    });
+    if (isNum(d.sleepStartMs)) {
+      s += '<text x="' + L + '" y="' + (H - 5) + '">' + clock(d.sleepStartMs) + '</text>';
+      s += '<text x="' + (W - R) + '" y="' + (H - 5) + '" text-anchor="end">' + clock(d.sleepStartMs + tot * 60000) + '</text>';
+    }
+    return s + '</svg>';
+  }
+
+  function lineChart(vals, opts) {
+    opts = opts || {};
+    const pts = vals.map((v, i) => [i, v]).filter(p => isNum(p[1]));
+    if (pts.length < 2) return '';
+    const W = 320, H = opts.h || 120, L = 30, R = 8, T = 10, B = opts.labels ? 20 : 8, pw = W - L - R, ph = H - T - B, n = vals.length;
+    const lo = opts.min !== undefined ? opts.min : Math.min(...pts.map(p => p[1])), hi = opts.max !== undefined ? opts.max : Math.max(...pts.map(p => p[1]));
+    const span = hi - lo || 1;
+    const x = i => L + (n === 1 ? pw / 2 : pw * i / (n - 1)), y = v => T + ph - (v - lo) / span * ph;
+    let s = '<svg class="chart lc ' + (opts.cls || '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (opts.label || 'Trend') + '">';
+    s += '<path class="line" d="M' + pts.map(p => x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join(' L') + '"/>';
+    pts.forEach(p => { s += '<circle class="dot" cx="' + x(p[0]).toFixed(1) + '" cy="' + y(p[1]).toFixed(1) + '" r="' + (n > 40 ? 1.6 : 2.6) + '"/>'; });
+    if (isNum(opts.mark)) { const p = pts.find(q => q[0] === opts.mark); if (p) s += '<circle class="mark" cx="' + x(p[0]).toFixed(1) + '" cy="' + y(p[1]).toFixed(1) + '" r="4.5"/>'; }
+    const f = opts.fmt || (v => Math.round(v));
+    s += '<text x="' + (L - 4) + '" y="' + (T + 4) + '" text-anchor="end">' + f(hi) + '</text><text x="' + (L - 4) + '" y="' + (T + ph) + '" text-anchor="end">' + f(lo) + '</text>';
+    if (opts.labels) opts.labels.forEach(([i, t]) => { s += '<text x="' + x(i).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + (i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle') + '">' + t + '</text>'; });
+    return s + '</svg>';
+  }
+
+  function barChart(vals, opts) {
+    opts = opts || {};
+    const W = 320, H = opts.h || 130, L = 30, R = 6, T = 12, B = 20, pw = W - L - R, ph = H - T - B, n = vals.length;
+    const nums = vals.filter(isNum);
+    const hi = opts.max || Math.max(1, ...nums) * 1.08;
+    const bw = pw / n * (n > 40 ? 0.7 : 0.6);
+    let s = '<svg class="chart bc ' + (opts.cls || '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (opts.label || 'Chart') + '">';
+    if (isNum(opts.ref)) { const yy = T + ph - opts.ref / hi * ph; s += '<line class="ref" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/>'; }
+    vals.forEach((v, i) => {
+      const x = L + pw / n * i + (pw / n - bw) / 2;
+      const h = isNum(v) ? Math.max(2, v / hi * ph) : 0;
+      const cls = opts.clsOf ? opts.clsOf(v, i) : '';
+      s += '<rect class="b ' + cls + '" x="' + x.toFixed(1) + '" y="' + (T + ph - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(3, bw / 2).toFixed(1) + '"/>';
+      if (opts.values && isNum(v)) s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (T + ph - h - 3).toFixed(1) + '" text-anchor="middle">' + Math.round(v) + '</text>';
+    });
+    s += '<text x="' + (L - 4) + '" y="' + (T + 4) + '" text-anchor="end">' + (opts.fmt ? opts.fmt(hi) : Math.round(hi)) + '</text><text x="' + (L - 4) + '" y="' + (T + ph) + '" text-anchor="end">0</text>';
+    if (opts.labels) opts.labels.forEach(([i, t]) => { s += '<text x="' + (L + pw / n * (i + 0.5)).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle">' + t + '</text>'; });
+    return s + '</svg>';
+  }
+
+  /* ----------------------------------------------------------------- today */
+  function greeting() {
+    const h = new Date().getHours();
+    return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  }
+
+  function vHome() {
+    const R = E(), t = R.today, k = today(), d = R.map[k];
+    let out = topBar(greeting(), new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + (connected() && S.hcache && S.hcache.at ? '. Synced ' + ago(S.hcache.at) : ''), refreshBtn());
+    out += statusCards();
+    out += '<div class="rings3">' + [['ready', 'Readiness', t.ready], ['sleep', 'Sleep', t.sleep], ['act', 'Activity', t.act]].map(([id, n, sc]) =>
+      '<button class="r3" data-act="tab" data-tab="' + id + '">' + ringSvg(sc ? sc.score : null, id, 96, 7, n) + '<span class="rl">' + n + '</span><span class="rb ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</span></button>').join('') + '</div>';
+    if (connected()) {
+      const ins = R.insight();
+      out += '<div class="card insight"><h2>' + ins.title + '</h2><p>' + ins.body + '</p></div>';
+    }
+    const bt = R.idealBedtime();
+    if (connected() || isNative()) {
+      const eve = new Date().getHours() >= 17;
+      out += '<button class="card rowcard" data-act="tab" data-tab="sleep"><span class="ti sleep"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.sleep + '</svg></span><span class="rc-t"><b>' + (eve ? 'Bedtime tonight' : 'Your ideal bedtime') + '</b><small>' + bt.from + ' to ' + bt.to + (bt.basis === 'good' ? ', based on your best nights' : ', from your target') + '</small></span><span class="chev">›</span></button>';
+    }
+    if (d && d.hrHourly) {
+      out += '<div class="card"><div class="row"><h3>Heart rate today</h3><span class="muted">' + (isNum(d.restHr) ? 'Resting ' + Math.round(d.restHr) + ' bpm' : '') + '</span></div>' + hrDayChart(d.hrHourly, d.restHr) +
+        '<p class="muted small">Hourly average with the range. Lowest ' + (isNum(d.hrMin) ? d.hrMin : '–') + ', highest ' + (isNum(d.hrMax) ? d.hrMax : '–') + ' bpm.</p></div>';
+    }
+    if (d && isNum(d.steps)) {
+      const hs = R.hourStats(k), pct = Math.min(100, d.steps / S.health.stepGoal * 100);
+      out += '<button class="card actcard" data-act="tab" data-tab="act"><div class="row"><h3>Activity</h3><span class="chev">›</span></div>' +
+        '<div class="big2">' + fmtMl(d.steps) + '<small> of ' + fmtMl(S.health.stepGoal) + ' steps</small></div><span class="cbar act"><i style="width:' + pct + '%"></i></span>' +
+        '<p class="muted small">' + (hs ? (hs.alerts ? hs.alerts + ' inactive hour' + (hs.alerts > 1 ? 's' : '') + ' so far. ' : 'No long sitting spells so far. ') : '') + (isNum(d.exMin) && d.exMin ? d.exMin + ' min of exercise.' : '') + '</p></button>';
+    }
+    const wt = dayTotal(S.days[k]), wg = dayGoal(k), wp = Math.min(100, wt / wg * 100);
+    out += '<section class="card wsub scope-water"><div class="row"><h3>Hydration</h3><button class="link" data-act="tab" data-tab="today">Open ›</button></div>' +
+      '<div class="big2">' + fmtL(wt) + '<small> of ' + fmtL(wg) + ' L</small></div>' +
+      '<div class="wbar" role="img" aria-label="' + Math.round(wp) + ' percent of today\'s water goal"><i style="width:' + wp + '%"></i></div>' +
       '<div class="quick">' + S.presets.map(ml => '<button class="qbtn" data-act="add" data-ml="' + ml + '">+' + ml + '<small>ml</small></button>').join('') + '</div></section>';
-
-    res.flags.forEach(f => { out += '<div class="tip bad"><span class="ic">🩺</span><p><b>Worth a look</b>' + f + '</p></div>'; });
-    if (connected) res.insights.forEach(t => { out += '<div class="tip"><span class="ic">💡</span><p>' + t + '</p></div>'; });
-    if (!native) out += webNote;
+    const jt = (S.journal[k] && S.journal[k].tags) || [];
+    out += '<div class="card"><div class="row"><h3>Today\'s tags</h3><button class="link" data-act="tab" data-tab="journal">Journal ›</button></div><p class="muted small">Tag what might affect tonight\'s sleep. Health+ learns which tags matter for you.</p>' +
+      '<div class="tags">' + allTags().slice(0, 8).map(tg => '<button class="tag' + (jt.includes(tg) ? ' on' : '') + '" data-act="tag" data-k="' + k + '" data-t="' + esc(tg) + '">' + esc(tg) + '</button>').join('') + '</div></div>';
     out += installBanner();
     return out;
   }
 
-  function sheetComp(c) {
-    const res = healthResult(), x = res.comps[c];
-    const connected = isNative() && ui.hc.status === 'available' && ui.hc.granted;
-    openSheet('<div class="sheet-h">' + icon(c) + '<h2>' + COMP[c].n + '</h2><span class="sv">' + (x.score === null ? '–' : x.score) + '</span></div>' +
-      '<p style="margin-top:12px">' + (x.score === null ? (connected ? 'No readings for this part in the last 7 days yet.' : isNative() ? 'Connect your Fit3 data to score this part.' : 'This part needs the Android app.') : compLine(c, res.readings, res.cfg) + '.') + '</p>' +
-      '<p class="muted" style="margin-top:10px">' + COMP[c].about + ' It carries ' + x.weight + '% of your score. Change targets and weights in Settings.</p>' +
-      '<div class="actions"><button class="btn primary" data-act="close">Done</button></div>');
+  /* -------------------------------------------------------------- readiness */
+  function vReady() {
+    const R = E(), k = selKey('ready'), sc = R.day(k).ready, d = R.map[k] || {}, info = sc ? sc.info : {};
+    let out = topBar('Readiness', null, refreshBtn()) + dayNav('ready');
+    out += '<section class="hero2 ready">' + ringSvg(sc ? sc.score : null, 'ready', 190, 11, 'Readiness') +
+      '<div class="h2l ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</div>';
+    const ins = R.insight(k);
+    out += '<p class="h2p">' + (sc ? ins.body : 'Readiness needs a night of sleep and a few days of heart rate history.') + '</p></section>';
+    if (!connected()) out += statusCards();
+    const N = HE().READY_N;
+    const val = c => ({
+      rhr: Math.round(info.restHr) + ' bpm, usual ' + Math.round(info.baseHr),
+      hrv: info.hrv + ' ms, usual ' + Math.round(info.baseHrv),
+      recovery: isNum(d.sleepHrLowMs) ? 'Lowest heart rate at ' + clock(d.sleepHrLowMs) + (info.lowPos <= 0.5 ? ', in the first half of the night' : ', late in the night') : '',
+      night: 'Sleep score ' + sc.c.night,
+      sleepBal: 'Averaging ' + hm(info.sleepAvg * 60) + ' over 2 weeks',
+      prevDay: fmtMl(info.prevSteps) + ' steps yesterday',
+      actBal: fmtMl(info.stepAvg) + ' steps a day over 2 weeks',
+      spo2: info.spo2 + '% average overnight',
+      hydration: fmtL(info.water) + ' of ' + fmtL(info.waterGoal) + ' L yesterday'
+    })[c];
+    out += contribCard('Contributors', sc, N, ['rhr', 'hrv', 'recovery', 'night', 'sleepBal', 'prevDay', 'actBal', 'spo2', 'hydration'], val, 'ready',
+      connected() ? { hrv: 'Not shared by your band through Health Connect' } : null);
+    const ser = R.series('restHr', 14);
+    const lc = lineChart(ser.map(x => x.v), { label: 'Resting heart rate, last 14 days', cls: 'ready', mark: 13 - (ui.sel.ready || 0), labels: [[0, parseKey(ser[0].date).getDate()], [13, 'Today']] });
+    if (lc) out += '<div class="card"><h3>Resting heart rate</h3>' + lc + '<p class="muted small">Lower than your usual level often means good recovery.</p></div>';
+    const o2 = R.series('spo2Avg', 14);
+    const lc2 = lineChart(o2.map(x => x.v), { label: 'Blood oxygen, last 14 days', cls: 'heart', fmt: v => Math.round(v) + '%', labels: [[0, parseKey(o2[0].date).getDate()], [13, 'Today']] });
+    if (lc2) out += '<div class="card"><h3>Blood oxygen</h3>' + lc2 + '</div>';
+    return out;
   }
 
-  function trendSvg(daily) {
-    const W = 320, Hh = 110, L = 6, R = 6, T = 8, B = 20, pw = W - L - R, ph = Hh - T - B, n = daily.length, bw = pw / n * 0.6;
-    let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="Daily health score, last 7 days"><defs><linearGradient id="sgr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF3D7F"/><stop offset="1" stop-color="#6A3DF0"/></linearGradient></defs>';
-    daily.forEach((x, i) => {
-      const xx = L + (pw / n) * i + (pw / n - bw) / 2, v = x.score === null ? 0 : x.score, h = Math.max(x.score === null ? 0 : 2, v / 100 * ph);
-      s += '<rect class="sbar ' + bandOf(x.score === null ? null : Math.round(x.score)) + '" x="' + xx.toFixed(1) + '" y="' + (T + ph - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3"/>';
-      if (x.score !== null) s += '<text x="' + (xx + bw / 2).toFixed(1) + '" y="' + (T + ph - h - 3).toFixed(1) + '" text-anchor="middle">' + Math.round(x.score) + '</text>';
-      s += '<text x="' + (xx + bw / 2).toFixed(1) + '" y="' + (Hh - 6) + '" text-anchor="middle">' + parseKey(x.date).toLocaleDateString('en-GB', { weekday: 'narrow' }) + '</text>';
-    });
-    return s + '</svg>';
+  /* ------------------------------------------------------------------ sleep */
+  function vSleep() {
+    const R = E(), k = selKey('sleep'), sc = R.day(k).sleep, d = R.map[k] || {};
+    let out = topBar('Sleep', null, refreshBtn()) + dayNav('sleep');
+    out += '<section class="hero2 sleep">' + ringSvg(sc ? sc.score : null, 'sleep', 190, 11, 'Sleep score') +
+      '<div class="h2l ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</div>' +
+      (isNum(d.sleepStartMs) ? '<p class="h2p">' + clock(d.sleepStartMs) + ' to ' + clock(d.sleepEndMs) + (d.napMin > 10 ? '. Plus ' + hm(d.napMin) + ' of naps' : '') + '</p>' : '<p class="h2p">No sleep recorded for this night. Wear the Fit3 to bed and keep sleep tracking on in Samsung Health.</p>') + '</section>';
+    if (!connected()) out += statusCards();
+    if (isNum(d.sleepMin)) {
+      const main = isNum(d.mainSleepMin) ? d.mainSleepMin : d.sleepMin;
+      out += '<div class="stats3"><div><b>' + hm(d.sleepMin) + '</b><small>Total sleep</small></div><div><b>' + hm(d.inBedMin) + '</b><small>Time in bed</small></div><div><b>' + (isNum(d.inBedMin) && d.inBedMin ? Math.round(main / d.inBedMin * 100) + '%' : '–') + '</b><small>Efficiency</small></div></div>';
+    }
+    const hyp = hypnogram(d);
+    if (hyp) out += '<div class="card"><h3>Sleep stages</h3>' + hyp + '</div>';
+    if (d.stagesOk) {
+      const main = isNum(d.mainSleepMin) ? d.mainSleepMin : d.sleepMin, tot = d.inBedMin || main;
+      out += '<div class="card"><h3>Time in each stage</h3>' + [['Awake', d.awakeMin, 'aw'], ['REM', d.remMin, 'rem'], ['Light', d.lightMin, 'li'], ['Deep', d.deepMin, 'de']].map(([n, m, c]) =>
+        '<div class="stg"><span class="sn"><i class="' + c + '"></i>' + n + '</span><span class="cbar ' + c + '"><i style="width:' + Math.min(100, (m || 0) / tot * 100) + '%"></i></span><span class="sv">' + hm(m || 0) + '<small>' + Math.round((m || 0) / tot * 100) + '%</small></span></div>').join('') + '</div>';
+    }
+    const N = HE().SLEEP_N;
+    const mid = isNum(d.sleepStartMs) ? clock((d.sleepStartMs + d.sleepEndMs) / 2) : '';
+    const val = c => ({
+      total: hm(d.sleepMin) + ', you need about ' + S.health.sleepH + ' h',
+      efficiency: (d.inBedMin ? Math.round((d.mainSleepMin || d.sleepMin) / d.inBedMin * 100) : '–') + '% of time in bed asleep',
+      restfulness: (d.awakeCount || 0) + ' wake-up' + (d.awakeCount === 1 ? '' : 's') + ', ' + hm(d.awakeMin || 0) + ' awake',
+      rem: hm(d.remMin) + ' of REM',
+      deep: hm(d.deepMin) + ' of deep sleep',
+      latency: Math.round(d.latencyMin) + ' min to fall asleep',
+      timing: 'Midpoint of sleep at ' + mid
+    })[c];
+    out += contribCard('Contributors', sc, N, ['total', 'efficiency', 'restfulness', 'rem', 'deep', 'latency', 'timing'], val, 'sleep', null);
+    if (Array.isArray(d.sleepHr) && d.sleepHr.filter(isNum).length >= 3) {
+      const lowIdx = isNum(d.sleepHrLowMs) ? Math.round((d.sleepHrLowMs - d.sleepStartMs) / 600000) : null;
+      out += '<div class="card"><div class="row"><h3>Sleeping heart rate</h3><span class="muted">Lowest ' + d.sleepHrLow + ' bpm</span></div>' +
+        lineChart(d.sleepHr, { label: 'Heart rate during sleep', cls: 'sleep', mark: lowIdx, labels: [[0, clock(d.sleepStartMs)], [d.sleepHr.length - 1, clock(d.sleepEndMs)]] }) +
+        '<p class="muted small">Average ' + d.sleepHrAvg + ' bpm. Reaching your lowest heart rate in the first half of the night is a sign of good recovery.</p></div>';
+    }
+    const debt = R.sleepDebt(), bt = R.idealBedtime(), bc = R.bedtimeConsistency();
+    if (debt) out += '<div class="card"><div class="row"><h3>Sleep debt</h3><span class="pill ' + (debt.level === 'None' || debt.level === 'Low' ? 'good' : 'fair') + '">' + debt.level + '</span></div><p class="muted">' + (debt.hours < 1 ? 'You have been getting the sleep you need over the past two weeks.' : 'About ' + debt.hours + ' h short over the past two weeks, with recent nights counting more. Going to bed 30 minutes earlier for a few nights pays it back.') + '</p></div>';
+    out += '<div class="card"><h3>Ideal bedtime</h3><div class="big2">' + bt.from + ' to ' + bt.to + '</div><p class="muted">' + (bt.basis === 'good' ? 'Based on the bedtimes of your ' + bt.nights + ' best-scoring nights.' : 'From your target bedtime. After 4 nights with a sleep score of 80 or more, this comes from your best nights.') + '</p>' +
+      (bc ? '<div class="sep"></div><div class="row"><span>Bedtime consistency</span><b>' + bc.level + '</b></div><p class="muted small">Typical bedtime ' + bc.avg + ', varying by about ' + bc.sdMin + ' min.</p>' : '') + '</div>';
+    return out;
   }
 
-  function compLine(c, r, cfg) {
-    const f1 = n => String(Math.round(n * 10) / 10);
-    if (c === 'hyd') return r.water === null ? 'Log your drinks to score this' : 'Average ' + f1(r.water / 1000) + ' L on logged days';
-    if (c === 'act') return (r.steps === null ? '' : fmtMl(r.steps) + ' steps a day') + (r.exMinWeek === null ? '' : (r.steps === null ? '' : ', ') + Math.round(r.exMinWeek) + ' of ' + cfg.exMinWeek + ' exercise min this week');
-    if (c === 'sleep') return r.sleepH === null ? '' : 'Average ' + f1(r.sleepH) + ' h, target ' + f1(cfg.sleepH) + ' h';
-    if (c === 'vit') return (r.restHr === null ? '' : 'Resting heart rate ' + Math.round(r.restHr) + (r.baseHr === null ? '' : ' (usual ' + Math.round(r.baseHr) + ')')) + (r.spo2 === null ? '' : (r.restHr === null ? '' : ', ') + 'SpO₂ ' + Math.round(r.spo2) + '%');
-    return '';
+  /* --------------------------------------------------------------- activity */
+  function vAct() {
+    const R = E(), k = selKey('act'), sc = R.day(k).act, d = R.map[k] || {}, info = sc ? sc.info : {};
+    let out = topBar('Activity', null, refreshBtn()) + dayNav('act');
+    out += '<section class="hero2 act">' + ringSvg(sc ? sc.score : null, 'act', 190, 11, 'Activity score') +
+      '<div class="h2l ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</div>' +
+      '<p class="h2p">' + (isNum(d.steps) ? fmtMl(d.steps) + ' of ' + fmtMl(S.health.stepGoal) + ' steps' : 'No activity data for this day yet.') + '</p></section>';
+    if (!connected()) out += statusCards();
+    if (isNum(d.steps)) {
+      out += '<div class="stats3 four"><div><b>' + fmtMl(d.steps) + '</b><small>Steps</small></div><div><b>' + (isNum(d.distanceM) ? (Math.round(d.distanceM / 100) / 10) + ' km' : '–') + '</b><small>Distance</small></div>' +
+        '<div><b>' + (isNum(d.kcal) ? fmtMl(d.kcal) : '–') + '</b><small>Total kcal</small></div><div><b>' + (isNum(d.exMin) ? d.exMin + ' min' : '–') + '</b><small>Exercise</small></div></div>';
+    }
+    if (Array.isArray(d.stepsHourly)) {
+      const hs = R.hourStats(k);
+      out += '<div class="card"><div class="row"><h3>Steps by hour</h3><span class="muted">' + (hs ? hs.alerts + ' inactive hour' + (hs.alerts === 1 ? '' : 's') : '') + '</span></div>' +
+        barChart(d.stepsHourly, { label: 'Steps by hour', cls: 'act', clsOf: (v, i) => (i >= 8 && i < 22 && (v || 0) < 100 && (k !== today() || i < new Date().getHours()) ? 'idle' : ''), labels: [[0, '00'], [6, '06'], [12, '12'], [18, '18']], fmt: v => fmtMl(v) }) +
+        '<p class="muted small">Amber bars are waking hours with almost no steps. A short walk each hour keeps "Stay active" high.</p></div>';
+    }
+    const N = HE().ACT_N;
+    const val = c => ({
+      stayActive: info.sedentary + ' of ' + info.checked + ' waking hours inactive',
+      moveHourly: info.active + ' of ' + info.checked + ' hours with 250+ steps',
+      targets: (isNum(d.steps) ? fmtMl(d.steps) : '–') + ' steps, goal ' + fmtMl(S.health.stepGoal),
+      trainFreq: info.trainDays + ' workout day' + (info.trainDays === 1 ? '' : 's') + ' this week',
+      trainVol: Math.round(info.exWeek || 0) + ' of ' + S.health.exMinWeek + ' exercise min this week',
+      recoveryTime: info.restDays + ' easier day' + (info.restDays === 1 ? '' : 's') + ' this week'
+    })[c];
+    out += contribCard('Contributors', sc, N, ['stayActive', 'moveHourly', 'targets', 'trainFreq', 'trainVol', 'recoveryTime'], val, 'act', null);
+    const ws = R.workouts(k, k);
+    out += '<div class="card"><div class="row"><h3>Workouts</h3><button class="link" data-act="tab" data-tab="workouts">All ›</button></div>' + (ws.length ? ws.map(workoutRow).join('') : '<p class="muted">No workouts recorded this day. Start one on the Fit3 or in Samsung Health.</p>') + '</div>';
+    const vo = R.vo2();
+    out += '<div class="card"><h3>Cardio capacity</h3>' + (vo ? '<div class="big2">' + vo.value + '<small> VO₂ max</small></div><p class="muted">' + (vo.level ? vo.level + ' for your age and sex. ' : 'Add your age and sex in Settings to see how this compares. ') + 'Measured ' + new Date(vo.ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '.</p>' +
+      (vo.history.length >= 2 ? lineChart(vo.history.map(x => x[1]), { label: 'VO2 max history', cls: 'act', h: 90 }) : '')
+      : '<p class="muted">No VO₂ max readings in Health Connect. Samsung Health estimates it after outdoor runs with the Fit3. Allow Cardio fitness in Health Connect to bring it in.</p>') + '</div>';
+    return out;
   }
 
-  function howText() {
-    return '<p class="muted">Each day gets a score from up to four parts. The headline is the average of the last 7 full days.</p>' +
-      '<ul class="how"><li><b>Hydration:</b> water logged against that day\'s goal.</li><li><b>Activity:</b> steps against your goal, plus exercise minutes over the past week.</li>' +
-      '<li><b>Sleep:</b> time asleep against your target, plus how close bedtime was to your target.</li><li><b>Vitals:</b> resting heart rate against your own usual level, plus blood oxygen.</li></ul>' +
-      '<p class="muted">Parts with no data are skipped. This is a wellness estimate from a fitness band, not a medical measurement or diagnosis.</p>';
+  function workoutRow(w) {
+    const min = Math.round((w.endMs - w.startMs) / 60000);
+    return '<div class="wrow"><span class="ti act"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.act + '</svg></span><div class="wt"><b>' + esc(w.title || w.type) + '</b><small>' +
+      new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + clock(w.startMs) + '</small></div><div class="wv"><b>' + min + ' min</b>' + (isNum(w.hrAvg) ? '<small>' + w.hrAvg + ' bpm avg</small>' : '') + '</div></div>';
+  }
+
+  /* ------------------------------------------------------------------- more */
+  const MORE = [
+    ['today', 'Hydration', 'Log water and drinks'],
+    ['history', 'Water history', 'Daily water totals'],
+    ['trends', 'Trends', 'Scores and vitals over time'],
+    ['journal', 'Journal', 'Tags, notes and what affects you'],
+    ['workouts', 'Workouts', 'Sessions from your Fit3'],
+    ['remind', 'Reminders', 'Water reminders on your band'],
+    ['settings', 'Settings', 'Targets, profile and data']
+  ];
+  function vMore() {
+    return topBar('More', 'Health+ ' + VERSION) + '<div class="card list">' + MORE.map(([id, n, s]) =>
+      '<button class="lrow" data-act="tab" data-tab="' + id + '"><span class="ti ' + (id === 'today' || id === 'history' || id === 'remind' ? 'water' : id === 'workouts' ? 'act' : id === 'journal' ? 'sleep' : 'ready') + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[id] + '</svg></span><span class="rc-t"><b>' + n + '</b><small>' + s + '</small></span><span class="chev">›</span></button>').join('') + '</div>' +
+      (connected() ? '<div class="actions"><button class="btn" data-act="hc-summary">Copy weekly summary</button><button class="btn" data-act="hc-manage">Health Connect access</button></div>' : '');
+  }
+
+  /* ----------------------------------------------------------------- trends */
+  const TMETRICS = [
+    ['ready', 'Readiness', 'ready', v => Math.round(v)], ['sleep', 'Sleep score', 'sleep', v => Math.round(v)], ['act', 'Activity score', 'act', v => Math.round(v)],
+    ['restHr', 'Resting HR', 'heart', v => Math.round(v) + ' bpm'], ['sleepH', 'Total sleep', 'sleep', v => hm(v * 60)], ['bedtime', 'Bedtime', 'sleep', v => HE().fromEve(v)],
+    ['steps', 'Steps', 'act', v => fmtMl(v)], ['exMin', 'Exercise', 'act', v => Math.round(v) + ' min'], ['spo2Avg', 'Blood oxygen', 'heart', v => (Math.round(v * 10) / 10) + '%'],
+    ['hrv', 'HRV', 'ready', v => Math.round(v) + ' ms'], ['water', 'Water', 'water', v => (Math.round(v * 10) / 10) + ' L']
+  ];
+  function vTrends() {
+    const R = E(), m = TMETRICS.find(x => x[0] === ui.trend.m) || TMETRICS[0], n = ui.trend.n;
+    const ser = R.series(m[0], n), prev = R.series(m[0], n * 2).slice(0, n);
+    const vals = ser.map(x => x.v), nums = vals.filter(isNum), pn = prev.map(x => x.v).filter(isNum);
+    const avg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+    const pavg = pn.length ? pn.reduce((a, b) => a + b, 0) / pn.length : null;
+    const isScore = ['ready', 'sleep', 'act'].includes(m[0]);
+    let out = topBar('Trends', null) +
+      '<div class="chips">' + TMETRICS.filter(x => x[0] !== 'hrv' || R.series('hrv', 30).some(y => isNum(y.v))).map(x => '<button class="chip2' + (x[0] === m[0] ? ' on' : '') + '" data-act="trend-m" data-m="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+      '<div class="seg" role="tablist" style="margin-top:12px">' + [7, 30, 90].map(v => '<button class="' + (n === v ? 'on' : '') + '" data-act="trend-n" data-n="' + v + '">' + (v === 7 ? 'Week' : v === 30 ? 'Month' : '3 months') + '</button>').join('') + '</div>';
+    const labels = n === 7 ? ser.map((x, i) => [i, parseKey(x.date).toLocaleDateString('en-GB', { weekday: 'narrow' })]) : [[0, parseKey(ser[0].date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })], [n - 1, 'Today']];
+    let chart = '';
+    if (nums.length >= 2) {
+      chart = (isScore || ['steps', 'exMin', 'water', 'sleepH'].includes(m[0]))
+        ? barChart(vals, { label: m[1], cls: m[2], max: isScore ? 100 : undefined, ref: isScore ? 85 : m[0] === 'steps' ? S.health.stepGoal : m[0] === 'sleepH' ? S.health.sleepH : undefined, labels, values: n === 7, fmt: m[0] === 'sleepH' ? v => Math.round(v) + 'h' : m[0] === 'water' ? v => (Math.round(v * 10) / 10) : undefined, clsOf: isScore ? v => HE().bandOf(v) : undefined })
+        : lineChart(vals, { label: m[1], cls: m[2], labels, fmt: m[0] === 'bedtime' ? v => HE().fromEve(v) : m[0] === 'spo2Avg' ? v => Math.round(v) + '%' : undefined });
+    }
+    out += '<div class="card">' + (chart || '<p class="muted">Not enough data for this range yet.</p>') + '</div>';
+    if (avg !== null) {
+      const diff = pavg !== null ? avg - pavg : null;
+      out += '<div class="stats3"><div><b>' + m[3](avg) + '</b><small>Average</small></div><div><b>' + m[3](m[0] === 'bedtime' || m[0] === 'restHr' ? Math.min(...nums) : Math.max(...nums)) + '</b><small>' + (m[0] === 'bedtime' ? 'Earliest' : m[0] === 'restHr' ? 'Lowest' : 'Best') + '</small></div>' +
+        '<div><b>' + (diff === null ? '–' : (diff >= 0 ? '+' : '−') + (m[0] === 'bedtime' ? Math.abs(Math.round(diff)) + ' min' : m[0] === 'sleepH' ? hm(Math.abs(diff) * 60) : String(m[3](Math.abs(diff))).replace(/^([\d.,]+).*/, '$1'))) + '</b><small>vs previous ' + (n === 7 ? 'week' : n === 30 ? 'month' : '3 months') + '</small></div></div>';
+    }
+    return out;
+  }
+
+  /* ---------------------------------------------------------------- journal */
+  function allTags() { return DEFAULT_TAGS.concat(S.customTags.filter(t => !DEFAULT_TAGS.includes(t))); }
+  function vJournal() {
+    const k = selKey('journal'), j = S.journal[k] || { tags: [], note: '' };
+    let out = topBar('Journal', null) + dayNav('journal', 60);
+    out += '<div class="card"><h3>Tags</h3><div class="tags">' + allTags().map(tg => '<button class="tag' + (j.tags.includes(tg) ? ' on' : '') + '" data-act="tag" data-k="' + k + '" data-t="' + esc(tg) + '">' + esc(tg) + '</button>').join('') +
+      '<button class="tag add" data-act="tag-new">+ New tag</button></div></div>';
+    out += '<div class="card"><h3>Note</h3><textarea class="note" data-set="jnote" data-k="' + k + '" placeholder="How did you feel? Anything unusual?" maxlength="1000">' + esc(j.note || '') + '</textarea></div>';
+    const fx = E().tagEffects();
+    out += '<div class="card"><h3>What affects you</h3>' + (fx.length ? fx.map(f =>
+      '<div class="fx"><b>' + esc(f.tag) + '</b><span>' + (f.sleep === 0 ? 'No clear effect on' : (f.sleep > 0 ? '+' : '−') + Math.abs(f.sleep) + ' points') + ' sleep score' + (f.ready !== null && f.ready !== 0 ? ', ' + (f.ready > 0 ? '+' : '−') + Math.abs(f.ready) + ' readiness' : '') + ' the next day</span><small>' + f.n + ' tagged days</small></div>').join('')
+      : '<p class="muted">Tag at least 3 days with the same tag and Health+ compares the following night\'s scores with your other days.</p>') + '</div>';
+    const recent = Object.keys(S.journal).filter(x => (S.journal[x].tags.length || S.journal[x].note)).sort().reverse().slice(0, 10);
+    if (recent.length) out += '<div class="card"><h3>Recent entries</h3>' + recent.map(x => '<div class="jr"><b>' + parseKey(x).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '</b><span>' + esc(S.journal[x].tags.join(', ')) + (S.journal[x].note ? (S.journal[x].tags.length ? '. ' : '') + esc(S.journal[x].note.slice(0, 80)) : '') + '</span></div>').join('') + '</div>';
+    return out;
+  }
+
+  /* --------------------------------------------------------------- workouts */
+  function vWorkouts() {
+    const R = E(), list = R.workouts(addDays(today(), -89), today());
+    const wk = R.workouts(addDays(today(), -6), today());
+    const wkMin = wk.reduce((a, w) => a + Math.round((w.endMs - w.startMs) / 60000), 0);
+    let out = topBar('Workouts', 'Last 90 days');
+    out += '<div class="stats3"><div><b>' + wk.length + '</b><small>This week</small></div><div><b>' + wkMin + ' min</b><small>Week total</small></div><div><b>' + list.length + '</b><small>90 days</small></div></div>';
+    out += '<div class="card">' + (list.length ? list.map(workoutRow).join('') : '<p class="muted">No workouts yet. Sessions you record on the Fit3 or in Samsung Health show up here.</p>') + '</div>';
+    return out;
   }
 
   function sheetSummary() {
-    const res = healthResult();
-    openSheet('<h2>Weekly summary</h2><div class="field"><textarea id="bk" readonly>' + (res ? window.HydrateHealth.summaryText(res, today()) : '') + '</textarea></div>' +
+    openSheet('<h2>Weekly summary</h2><div class="field"><textarea id="bk" readonly>' + HE().summaryText(E(), today()) + '</textarea></div>' +
       '<div class="actions"><button class="btn ghost" data-act="close">Close</button><button class="btn primary" data-act="copy">Copy</button></div>');
   }
 
+  function sheetNewTag() {
+    openSheet('<h2>New tag</h2><div class="field"><label for="tg-n">Name</label><input id="tg-n" type="text" maxlength="24" placeholder="For example: Evening walk"></div>' +
+      '<div class="actions"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="tag-save">Add tag</button></div>');
+    setTimeout(() => { const i = $('#tg-n'); if (i) i.focus(); }, 50);
+  }
+
   function healthSettings() {
-    if (!isNative()) return '';
     const h = S.health;
-    const num = (k, v, min, max, step, label) => '<div class="set"><div class="t">' + label + '</div><input type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" data-set="hcfg" data-k="' + k + '" value="' + v + '" aria-label="' + label + '"></div>';
-    return secHead('score', 'Health score') + '<div class="card" style="margin-top:10px"><h3>Targets</h3>' +
+    const num = (k, v, min, max, step, label) => '<div class="set"><div class="t">' + label + '</div><input type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" data-set="hcfg" data-k="' + k + '" value="' + (v === null ? '' : v) + '" aria-label="' + label + '"></div>';
+    return '<div class="card"><h3>Profile</h3>' + num('age', h.age, 13, 100, 1, 'Age') +
+      '<div class="set"><div class="t">Sex</div><select data-set="hcfg" data-k="sex" aria-label="Sex"><option value=""' + (!h.sex ? ' selected' : '') + '>Not set</option><option value="m"' + (h.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (h.sex === 'f' ? ' selected' : '') + '>Female</option></select></div>' +
+      '<p class="muted small">Used only to compare cardio capacity with your age group.</p></div>' +
+      '<div class="card"><h3>Targets</h3>' +
       num('stepGoal', h.stepGoal, 1000, 50000, 500, 'Daily steps') +
       num('exMinWeek', h.exMinWeek, 30, 2000, 15, 'Exercise minutes per week') +
-      num('sleepH', h.sleepH, 4, 12, 0.5, 'Sleep target (hours)') +
-      '<div class="set"><div class="t">Target bedtime</div><input type="time" data-set="hcfg" data-k="bedtime" value="' + h.bedtime + '" aria-label="Target bedtime"></div>' +
-      '</div><div class="card"><h3>Weights</h3><p class="muted" style="margin-bottom:6px">How much each part counts. 0 turns a part off.</p>' +
-      [['act', 'Move'], ['vit', 'Heart'], ['sleep', 'Sleep'], ['hyd', 'Water']].map(x => '<div class="set"><div class="t">' + x[1] + '</div><input type="number" inputmode="numeric" min="0" max="100" step="5" data-set="hw" data-k="' + x[0] + '" value="' + h.w[x[0]] + '" aria-label="' + x[1] + ' weight"></div>').join('') + '</div>';
+      num('sleepH', h.sleepH, 4, 12, 0.5, 'Sleep you need (hours)') +
+      '<div class="set"><div class="t">Target bedtime</div><input type="time" data-set="hcfg" data-k="bedtime" value="' + h.bedtime + '" aria-label="Target bedtime"></div></div>' +
+      (isNative() ? '<div class="card"><h3>Health Connect</h3><p class="muted">' + (connected() ? 'Connected.' + (ui.hc.extraMissing ? ' Cardio fitness, HRV and device resting heart rate are not allowed yet; allow them if your band shares them.' : '') : 'Not connected.') + '</p>' +
+        '<div class="actions">' + (connected() ? '<button class="btn" data-act="hc-manage">Manage access</button>' + (ui.hc.extraMissing ? '<button class="btn" data-act="hc-connect">Allow more</button>' : '') : '<button class="btn primary" data-act="hc-connect">Connect</button>') + '</div></div>' : '');
   }
 
   /* ------------------------------------------------------- home-screen widgets */
@@ -868,7 +1176,33 @@
     const a = el.dataset.act;
     if (a !== 'rm') ui.armed = null;
     switch (a) {
-      case 'tab': ui.tab = el.dataset.tab; if (ui.tab === 'remind') { await refreshPerm(); } render(); $('#main').scrollTop = 0; if (ui.tab === 'home' || ui.tab === 'history') { ui.sweep = ui.tab === 'home'; hcRefresh(); } break;
+      case 'tab': {
+        const t = el.dataset.tab;
+        if (t === ui.tab && MAIN_TABS.includes(t)) ui.sel[t] = 0;
+        ui.tab = t; ui.sweep = MAIN_TABS.includes(t);
+        if (ui.tab === 'remind') { await refreshPerm(); }
+        render(); $('#main').scrollTop = 0;
+        if (healthTab()) hcRefresh();
+        break;
+      }
+      case 'dnav': { const v = el.dataset.v, max = v === 'journal' ? 60 : 13; ui.sel[v] = Math.max(0, Math.min(max, (ui.sel[v] || 0) + Number(el.dataset.d))); ui.sweep = true; render(); break; }
+      case 'trend-m': ui.trend.m = el.dataset.m; render(); break;
+      case 'trend-n': ui.trend.n = Number(el.dataset.n); render(); break;
+      case 'tag': {
+        const k = el.dataset.k, t = el.dataset.t, j = S.journal[k] || { tags: [], note: '' };
+        j.tags = j.tags.includes(t) ? j.tags.filter(x => x !== t) : j.tags.concat(t);
+        if (j.tags.length || j.note) S.journal[k] = j; else delete S.journal[k];
+        save(); render(); break;
+      }
+      case 'tag-new': sheetNewTag(); break;
+      case 'tag-save': {
+        const v = ($('#tg-n').value || '').trim().slice(0, 24);
+        if (!v) { toast('Enter a name for the tag'); break; }
+        if (!allTags().includes(v)) S.customTags.push(v);
+        const k = selKey('journal'), j = S.journal[k] || { tags: [], note: '' };
+        if (!j.tags.includes(v)) j.tags.push(v);
+        S.journal[k] = j; save(); closeSheet(); render(); toast('Tag added'); break;
+      }
       case 'add': doAdd(Number(el.dataset.ml)); break;
       case 'type': S.type = el.dataset.t; save(); render(); break;
       case 'custom': sheetCustom(); break;
@@ -925,13 +1259,12 @@
         const b = HCB();
         if (!b) break;
         try { const r = await b.requestAccess(); ui.hc.status = r.status || 'available'; ui.hc.granted = !!r.granted; } catch (err) { ui.hc.error = (err && err.message) || 'Could not open Health Connect'; }
-        if (ui.hc.granted) { await hcRefresh({ force: true }); } else { render(); if (!ui.hc.error) toast('Allow all data types to see your score'); }
+        if (ui.hc.granted) { await hcRefresh({ force: true }); } else { render(); if (!ui.hc.error) toast('Allow steps, exercise, sleep, heart rate and blood oxygen to see your scores'); }
         break;
       }
       case 'hc-refresh': hcRefresh({ force: true }); break;
       case 'hc-recheck': await hcStatus(); render(); break;
       case 'hc-summary': sheetSummary(); break;
-      case 'comp': sheetComp(el.dataset.c); break;
       case 'hc-manage': { const b = HCB(); if (b) { try { await b.openSettings(); } catch (err) { toast('Open Health Connect from your phone settings'); } } break; }
       case 'install-help': sheetInstall(); break;
       case 'install-dismiss': dismissHint(); render(); break;
@@ -973,13 +1306,21 @@
       case 'rem-every': S.rem.every = Number(el.value); save(); if (S.rem.on) await syncReminders(); render(); break;
       case 'rem-actions': S.rem.actions = el.checked; save(); if (S.rem.on) await syncReminders(); render(); break;
       case 'bonus': S.bonus = Number(el.value); save(); render(); break;
-      case 'hcfg': case 'hw': {
+      case 'hcfg': {
         const k = el.dataset.k, probe = JSON.parse(JSON.stringify(S.health));
-        if (s === 'hw') probe.w[k] = Number(el.value); else probe[k] = k === 'bedtime' ? el.value : Number(el.value);
+        const raw = k === 'bedtime' || k === 'sex' ? el.value : (el.value === '' && k === 'age' ? null : Number(el.value));
+        probe[k] = raw;
         const clean = sanitize({ health: probe }).health;
-        const ok = s === 'hw' ? clean.w[k] === Math.round(Number(el.value)) : (k === 'bedtime' ? clean.bedtime === el.value : Math.abs(clean[k] - Number(el.value)) < 0.51);
+        const ok = k === 'bedtime' || k === 'sex' ? clean[k] === raw : raw === null ? true : Math.abs(clean[k] - raw) < 0.51;
+        if (k === 'age' && raw === null) clean.age = null;
         if (ok) S.health = clean; else toast('That value is outside the allowed range');
         save(); render(); break;
+      }
+      case 'jnote': {
+        const k = el.dataset.k, j = S.journal[k] || { tags: [], note: '' };
+        j.note = el.value.slice(0, 1000);
+        if (j.tags.length || j.note) S.journal[k] = j; else delete S.journal[k];
+        save(); toast('Note saved'); break;
       }
       case 'wml': S.widgetMl = Number(el.value); save(); render(); break;
       case 'elec': { const v = Math.round(Number(el.value)); S.elec = Number.isFinite(v) && v >= 0 && v <= 4000 ? v : S.elec; save(); render(); break; }
@@ -998,18 +1339,18 @@
   });
 
   /* ------------------------------------------------------------------ boot */
-  function applyTheme() { document.documentElement.setAttribute('data-theme', S.theme); }
+  function applyTheme() { document.documentElement.setAttribute('data-theme', 'dark'); }
 
   let currentDay = today();
   function tick() {
     if (ui.sheet) return;
     const t = today();
     if (t !== currentDay) { currentDay = t; lastPct = 0; render(); return; }
-    if (ui.tab === 'today' || ui.tab === 'home') render();
+    if (ui.tab === 'today' || ui.tab === 'home' || ui.tab === 'act') render();
   }
   setInterval(tick, 60000);
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible') { await widgetPull(); await refreshPerm(); tick(); if (ui.tab === 'remind' && !ui.sheet) render(); if ((ui.tab === 'home' || ui.tab === 'history') && !ui.sheet) hcRefresh(); }
+    if (document.visibilityState === 'visible') { await widgetPull(); await refreshPerm(); tick(); if (ui.tab === 'remind' && !ui.sheet) render(); if (healthTab() && !ui.sheet) hcRefresh(); }
   });
 
   applyTheme();
@@ -1022,5 +1363,5 @@
   }
 
   // Small hook for automated tests.
-  window.__hydrate = { get state() { return S; }, dayTotal, dayGoal, streak, pace, reminderTimes, syncReminders };
+  window.__hydrate = { get state() { return S; }, get ui() { return ui; }, dayTotal, dayGoal, streak, pace, reminderTimes, syncReminders };
 })();

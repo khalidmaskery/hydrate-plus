@@ -4,14 +4,16 @@ A personal health app for Android, built with Capacitor. Its Home screen is a 0 
 
 Formerly Hydrate+. The Android package id is still `com.hydrateplus.app`, so new versions install over old ones and keep your data.
 
-## Screens
-- **Home:** the score dial (Move, Heart, Sleep and Water each fill one quarter), three band tiles (steps today, last night's sleep, resting heart rate), a Hydration section with quick-add buttons, and tips
-- **Hydration:** the full water tracker
-- **Trends:** daily health score, what makes up the score, and water history
-- **Reminders** and **Settings** (score targets and weights, water goal, widgets, backup)
+## Screens (version 2)
+Oura-inspired dark design with three daily scores from the Fit3, each 0 to 100 with its contributors:
+- **Today:** Readiness, Sleep and Activity rings, a daily insight, ideal bedtime, heart rate through the day, steps and inactive hours, hydration quick-add, and today's tags
+- **Readiness:** resting heart rate against your 14-day level, HRV balance (only if your band shares HRV), recovery index (when your heart rate bottomed out overnight), previous night, sleep balance, previous day activity, activity balance, blood oxygen and yesterday's hydration
+- **Sleep:** sleep stages chart, time in each stage, total sleep, time in bed, efficiency, restfulness, latency, timing, sleeping heart rate, sleep debt, ideal bedtime and bedtime consistency
+- **Activity:** steps by hour with inactive hours, stay active, move every hour, daily targets, training frequency and volume, recovery time, workouts and cardio capacity (VO2 max, if Samsung Health shares it)
+- **More:** Hydration, Water history, Trends (week, month, 3 months for every score and vital), Journal (tags, notes, and which tags change your next night's scores), Workouts, Reminders, Settings (profile, targets, Health Connect access)
 
-## Design
-Deep violet hero with a four-colour dial: Move orange `#FF7A1A`, Heart pink `#FF3D7F`, Sleep violet `#7C5CFF`, Water blue `#0AA5F0`. Headings and numbers use Bricolage Grotesque (bundled in `www/fonts`, SIL Open Font License), so the app works offline. Light, dark and automatic themes.
+Scores: 85+ Optimal, 70 to 84 Good, 60 to 69 Fair, below 60 Pay attention. Wellness estimates, not medical measurements.
+The Fit3 does not share HRV or body temperature through Health Connect, so those contributors are skipped. Health Connect only allows reads while the app is open, and the first read reaches back 30 days; Health+ keeps up to 120 days on the phone.
 
 ## Features
 - Water: animated water-drop progress toward a daily goal (default 3.5 L)

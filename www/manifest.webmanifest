@@ -1,13 +1,13 @@
 {
   "name": "Health+",
   "short_name": "Health+",
-  "description": "A daily health score from your Galaxy Fit3, plus water tracking.",
+  "description": "Readiness, sleep and activity scores from your Galaxy Fit3, plus water tracking.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F4F2FB",
-  "theme_color": "#4A1FCB",
+  "background_color": "#0A0F1C",
+  "theme_color": "#0A0F1C",
   "icons": [
     {
       "src": "icons/icon-192.png",
