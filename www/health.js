@@ -273,7 +273,8 @@
     }
     if (good.length >= 4) {
       const m = median(good);
-      return { from: fromEve(m - 30), to: fromEve(m + 30), basis: 'good', nights: good.length };
+      const r5 = Math.round(m / 5) * 5;
+      return { from: fromEve(r5 - 30), to: fromEve(r5 + 30), basis: 'good', nights: good.length };
     }
     const t = toMinEve(cfg.bedtime);
     return { from: fromEve(t - 30), to: fromEve(t + 30), basis: 'target', nights: good.length };

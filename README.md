@@ -15,6 +15,15 @@ Oura-inspired dark design with three daily scores from the Fit3, each 0 to 100 w
 Scores: 85+ Optimal, 70 to 84 Good, 60 to 69 Fair, below 60 Pay attention. Wellness estimates, not medical measurements.
 The Fit3 does not share HRV or body temperature through Health Connect, so those contributors are skipped. Health Connect only allows reads while the app is open, and the first read reaches back 30 days; Health+ keeps up to 120 days on the phone.
 
+## Daily intelligence (on the phone, no AI service)
+The first card under the score rings on Today. Code: `www/intel.js`.
+- **Baselines:** for each measure, your median and typical spread over the previous 14 and 30 days (last night excluded). Needs 5 nights in the last 14 days.
+- **Changes:** a change counts if it is at least one typical spread from your usual and above a minimum size (for example resting heart rate ±3 bpm, deep or REM sleep ±20%, total sleep ±30 min).
+- **Linked patterns:** late workout or busy evening, short deep or REM sleep, three-day step spike, late bedtime, sleep debt, low blood oxygen with higher heart rate, journal tags, good recovery, a two-week heart rate drift, and changes with no clear cause.
+- **Evidence:** each link is checked in your last 30 days (nights with the cause against nights without), giving high, medium or low confidence.
+- **Output:** a Recover, Maintain or Push label, two or three plain sentences and one action, with details on tap. Helpful or not helpful feedback changes which findings come first.
+- Nothing is sent anywhere. Wellness guidance, not medical advice.
+
 ## Widgets and dashboard
 **Home-screen widgets** (touch and hold the home screen, tap Widgets, choose Health+, or use More, Settings, Home-screen widgets):
 - **Scores (4x2):** Readiness, Sleep and Activity rings. Tap to open Today.

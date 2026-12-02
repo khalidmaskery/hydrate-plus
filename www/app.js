@@ -40,6 +40,8 @@
     journal: {},
     customTags: [],
     dash: null,
+    intelFb: {},
+    intelVote: {},
     theme: 'auto',
     type: 'water',
     days: {},
@@ -101,7 +103,9 @@
         if (tags.length || note) d.journal[k] = { tags, note };
       });
     }
-    if (Array.isArray(o.dash)) d.dash = o.dash.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, on: x.on !== false }));
+    if (Array.isArray(o.dash)) d.dash = o.dash.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id === 'insight' ? 'intel' : x.id, on: x.on !== false }));
+    if (o.intelFb && typeof o.intelFb === 'object') Object.keys(o.intelFb).forEach(k => { const v = o.intelFb[k]; if (/^[a-zA-Z]{2,20}$/.test(k) && v && typeof v === 'object') d.intelFb[k] = { up: Number.isFinite(v.up) ? Math.max(0, Math.round(v.up)) : 0, down: Number.isFinite(v.down) ? Math.max(0, Math.round(v.down)) : 0 }; });
+    if (o.intelVote && typeof o.intelVote === 'object') Object.keys(o.intelVote).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort().slice(-60).forEach(k => { const v = o.intelVote[k]; if (v && (v.v === 'up' || v.v === 'down') && typeof v.id === 'string') d.intelVote[k] = { v: v.v, id: v.id.slice(0, 20) }; });
     if (Array.isArray(o.customTags)) d.customTags = o.customTags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 24)).slice(0, 40);
     if (['auto', 'light', 'dark'].includes(o.theme)) d.theme = o.theme;
     if (TYPES[o.type]) d.type = o.type;
@@ -125,7 +129,7 @@
       d.rem.actions = r.actions !== false;
     }
     {
-      const known = ['rings', 'insight', 'stats', 'sleepsum', 'hr', 'activity', 'water', 'week', 'workout', 'bedtime', 'tags'];
+      const known = ['rings', 'intel', 'stats', 'sleepsum', 'hr', 'activity', 'water', 'week', 'workout', 'bedtime', 'tags'];
       const defOn = { workout: false, bedtime: false };
       const seen = {};
       const list = (d.dash || []).filter(x => known.includes(x.id) && !seen[x.id] && (seen[x.id] = true));
@@ -490,7 +494,7 @@
   function render() {
     const main = $('#main');
     const top = main.scrollTop;
-    ENG = null;
+    ENG = null; INT = null;
     const views = { home: vHome, ready: vReady, sleep: vSleep, act: vAct, more: vMore, today: vToday, history: vHistory, trends: vTrends, journal: vJournal, workouts: vWorkouts, remind: () => '<div class="scope-water">' + vRemind() + '</div>', settings: vSettings };
     if (!views[ui.tab]) ui.tab = 'home';
     const back = navOf(ui.tab) === 'more' && ui.tab !== 'more' ? '<button class="back" data-act="tab" data-tab="more">‹ More</button>' : '';
@@ -571,7 +575,14 @@
   const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  let ENG = null;
+  let ENG = null, INT = null;
+  function IN() {
+    if (INT) return INT;
+    const tags = {};
+    Object.keys(S.journal).forEach(k => { if (S.journal[k].tags.length) tags[k] = S.journal[k].tags; });
+    INT = window.HealthIntel.analyze(E(), { todayKey: today(), workouts: S.hcache ? S.hcache.workouts : [], tags, feedback: S.intelFb, sleepNeedH: S.health.sleepH });
+    return INT;
+  }
   function E() {
     if (ENG) return ENG;
     const water = k => { const d = S.days[k]; return d && d.e.length ? { total: dayTotal(d), goal: dayGoal(k) } : null; };
@@ -791,7 +802,7 @@
   /* ------------------------------------------------------------- dashboard */
   const DASH = [
     ['rings', 'Scores', 'Readiness, Sleep and Activity rings', true],
-    ['insight', 'Daily insight', 'What your scores mean for today', true],
+    ['intel', 'Daily intelligence', 'What changed overnight, why, and what to do today', true],
     ['stats', 'Daily stats', 'Steps, resting heart rate, blood oxygen and water', true],
     ['sleepsum', 'Sleep summary', 'Last night and your bedtime tonight', true],
     ['hr', 'Heart rate today', 'Hourly heart rate with the range', true],
@@ -810,10 +821,13 @@
     return {
       rings: () => '<div class="rings3">' + [['ready', 'Readiness', t.ready], ['sleep', 'Sleep', t.sleep], ['act', 'Activity', t.act]].map(([id, n, sc]) =>
         '<button class="r3" data-act="tab" data-tab="' + id + '">' + ringSvg(sc ? sc.score : null, id, 96, 7, n) + '<span class="rl">' + n + '</span><span class="rb ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</span></button>').join('') + '</div>',
-      insight: () => {
+      intel: () => {
         if (!connected()) return '';
-        const ins = R.insight();
-        return '<div class="card insight"><h2>' + ins.title + '</h2><p>' + ins.body + '</p></div>';
+        const a = IN(), t = a.text;
+        return '<button class="card intel ' + a.mode + '" data-act="intel" aria-label="Daily intelligence. ' + esc(t.headline) + '. Tap for details"><div class="row"><span class="ih">Daily intelligence</span><span class="mode ' + a.mode + '"><i></i>' + MODE[a.mode] + '</span></div>' +
+          '<h2>' + esc(t.headline) + '</h2><p>' + esc(t.body) + ' ' + esc(t.action) + '</p>' +
+          (a.chips.length ? '<div class="ichips">' + a.chips.map(c => '<span class="ichip ' + (c.worse ? 'worse' : 'better') + '">' + esc(c.text) + '</span>').join('') + '</div>' : '') +
+          '<span class="imore">Details ›</span></button>';
       },
       stats: () => {
         const wt = dayTotal(S.days[k]), wg = dayGoal(k), rh = isNum(d.restHr) ? d.restHr : latestHr();
@@ -875,6 +889,30 @@
           '<div class="tags">' + allTags().slice(0, 8).map(tg => '<button class="tag' + (jt.includes(tg) ? ' on' : '') + '" data-act="tag" data-k="' + k + '" data-t="' + esc(tg) + '">' + esc(tg) + '</button>').join('') + '</div></div>';
       }
     };
+  }
+
+  const MODE = { recover: 'Recover', maintain: 'Maintain', push: 'Push' };
+  const CONF = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' };
+
+  function sheetIntel() {
+    const a = IN(), t = a.text, M = Object.fromEntries(window.HealthIntel.METRICS.map(m => [m.id, m]));
+    const vote = S.intelVote[today()];
+    const rows = Object.values(a.changes).sort((x, y) => (y.notable - x.notable) || Math.abs(y.z) - Math.abs(x.z)).map(c => {
+      const m = M[c.id];
+      const cls = !c.notable ? '' : m.good === 0 ? 'neutral' : c.worse ? 'worse' : 'better';
+      return '<div class="irow"><div class="in"><b>' + m.name + '</b><small>14-day usual ' + m.fmt(c.base) + (c.base30 !== null && c.base30 !== undefined ? ', 30-day ' + m.fmt(c.base30) : '') + '</small></div>' +
+        '<div class="iv"><b>' + m.fmt(c.value) + '</b><small class="' + cls + '">' + (Math.abs(c.z) < 0.5 ? 'usual' : m.dfmt(c.delta, c.base)) + '</small></div></div>';
+    }).join('');
+    const why = a.findings.slice(0, 3).map(f => '<div class="iwhy"><div class="row"><b>' + esc(f.headline) + '</b><span class="pill conf ' + f.confidence + '">' + CONF[f.confidence] + '</span></div><p>' + esc(f.evidenceText) + '</p></div>').join('');
+    openSheet('<div class="row"><span class="mode ' + a.mode + '"><i></i>' + MODE[a.mode] + '</span><span class="muted small">' + parseKey(today()).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + '</span></div>' +
+      '<h2 style="margin-top:10px">' + esc(t.headline) + '</h2><p>' + esc(t.body) + '</p>' +
+      '<div class="itoday ' + a.mode + '"><b>Today</b><p>' + esc(t.action) + '</p></div>' +
+      (why ? '<h3 class="ish">Why we think so</h3>' + why : '') +
+      (rows ? '<h3 class="ish">What changed</h3><p class="muted small">Last night and yesterday compared with your own usual levels.</p><div class="ilist">' + rows + '</div>' : '') +
+      '<h3 class="ish">Was this helpful?</h3><div class="actions" style="margin-top:6px"><button class="btn' + (vote && vote.v === 'up' ? ' primary' : '') + '" data-act="intel-fb" data-v="up">Helpful</button><button class="btn' + (vote && vote.v === 'down' ? ' primary' : '') + '" data-act="intel-fb" data-v="down">Not helpful</button></div>' +
+      '<p class="muted small" style="margin-top:14px">Written on your phone from your Health Connect data. Nothing is sent anywhere.</p>' +
+      '<p class="muted small" style="margin-top:6px">Wellness insight from your band\'s data, not medical advice. If you feel unwell, talk to a doctor.</p>' +
+      '<div class="actions"><button class="btn primary" data-act="close">Done</button></div>');
   }
 
   function vHome() {
@@ -1320,6 +1358,17 @@
       }
       case 'tag-new': sheetNewTag(); break;
       case 'dash-edit': sheetDash(); break;
+      case 'intel': sheetIntel(); break;
+      case 'intel-fb': {
+        const a = IN(), id = a.top ? a.top.id : 'steady', v = el.dataset.v, k = today(), prev = S.intelVote[k];
+        if (prev && prev.v === v) break;
+        if (prev && S.intelFb[prev.id]) S.intelFb[prev.id][prev.v] = Math.max(0, (S.intelFb[prev.id][prev.v] || 0) - 1);
+        const f = S.intelFb[id] || { up: 0, down: 0 };
+        f[v] = (f[v] || 0) + 1; S.intelFb[id] = f;
+        S.intelVote[k] = { v, id };
+        save(); toast(v === 'up' ? 'Thanks. Health+ will show more like this.' : 'Thanks. Health+ will show this kind of finding less often.');
+        ENG = null; INT = null; sheetIntel(); break;
+      }
       case 'dash-move': {
         const i = Number(el.dataset.i), j = i + Number(el.dataset.d);
         if (j < 0 || j >= S.dash.length) break;
