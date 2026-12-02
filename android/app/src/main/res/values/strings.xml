@@ -10,4 +10,15 @@
     <string name="widget_small_desc">Tap to add water. The wave shows today\'s progress.</string>
     <string name="widget_add_desc">Add water</string>
     <string name="widget_open_app">Open Health+</string>
+    <string name="widget_scores_label">Health+ scores</string>
+    <string name="widget_score_label">Health+ single score</string>
+    <string name="widget_sleep_label">Health+ sleep</string>
+    <string name="widget_stats_label">Health+ daily stats</string>
+    <string name="scores_desc">Readiness, Sleep and Activity at a glance.</string>
+    <string name="score_desc">One score of your choice: Readiness, Sleep or Activity.</string>
+    <string name="sleep_desc">Last night\'s sleep and your ideal bedtime tonight.</string>
+    <string name="stats_desc">Steps, resting heart rate, blood oxygen and water. Tap water to add a drink.</string>
+    <string name="widget_steps_desc">Steps, open Activity</string>
+    <string name="widget_hr_desc">Resting heart rate, open Readiness</string>
+    <string name="widget_o2_desc">Blood oxygen, open Readiness</string>
 </resources>

@@ -3,6 +3,7 @@ package com.hydrateplus.app;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 
 import com.getcapacitor.JSArray;
@@ -36,6 +37,32 @@ public class HydrateBridgePlugin extends Plugin {
                 addMl == null ? 250 : addMl);
         WidgetRenderer.refreshAll(c);
         call.resolve();
+    }
+
+    /** Store the scores snapshot the health widgets draw from. */
+    @PluginMethod
+    public void setHealth(PluginCall call) {
+        String data = call.getString("data", "");
+        Context c = getContext();
+        HealthWidgets.setSnapshot(c, data);
+        HealthWidgets.refreshAll(c);
+        call.resolve();
+    }
+
+    /** Which tab a widget asked to open, if any. Cleared once read. */
+    @PluginMethod
+    public void consumeTab(PluginCall call) {
+        JSObject ret = new JSObject();
+        String tab = null;
+        if (getActivity() != null) {
+            Intent i = getActivity().getIntent();
+            if (i != null) {
+                tab = i.getStringExtra(HealthWidgets.EXTRA_TAB);
+                i.removeExtra(HealthWidgets.EXTRA_TAB);
+            }
+        }
+        if (tab != null) ret.put("tab", tab);
+        call.resolve(ret);
     }
 
     /** Return and clear the water that was added from the widgets while the app was closed. */
@@ -72,7 +99,15 @@ public class HydrateBridgePlugin extends Plugin {
             AppWidgetManager m = AppWidgetManager.getInstance(c);
             if (m != null && m.isRequestPinAppWidgetSupported()) {
                 supported = true;
-                Class<?> cls = "small".equals(kind) ? HydrateWidgetSmall.class : HydrateWidgetWide.class;
+                Class<?> cls;
+                switch (kind) {
+                    case "small": cls = HydrateWidgetSmall.class; break;
+                    case "scores": cls = HealthScoresWidget.class; break;
+                    case "score": cls = HealthScoreWidget.class; break;
+                    case "sleep": cls = HealthSleepWidget.class; break;
+                    case "stats": cls = HealthStatsWidget.class; break;
+                    default: cls = HydrateWidgetWide.class;
+                }
                 requested = m.requestPinAppWidget(new ComponentName(c, cls), null, null);
             }
         }

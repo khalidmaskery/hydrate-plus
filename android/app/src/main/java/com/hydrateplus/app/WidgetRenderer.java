@@ -143,5 +143,6 @@ final class WidgetRenderer {
         for (int id : wideIds) m.updateAppWidget(id, wide(c, m, id));
         int[] smallIds = m.getAppWidgetIds(new ComponentName(c, HydrateWidgetSmall.class));
         for (int id : smallIds) m.updateAppWidget(id, small(c, m, id));
+        HealthWidgets.refreshAll(c);
     }
 }
