@@ -15,6 +15,18 @@ Oura-inspired dark design with three daily scores from the Fit3, each 0 to 100 w
 Scores: 85+ Optimal, 70 to 84 Good, 60 to 69 Fair, below 60 Pay attention. Wellness estimates, not medical measurements.
 The Fit3 does not share HRV or body temperature through Health Connect, so those contributors are skipped. Health Connect only allows reads while the app is open, and the first read reaches back 30 days; Health+ keeps up to 120 days on the phone.
 
+## Widgets and dashboard
+**Home-screen widgets** (touch and hold the home screen, tap Widgets, choose Health+, or use More, Settings, Home-screen widgets):
+- **Scores (4x2):** Readiness, Sleep and Activity rings. Tap to open Today.
+- **Single score (2x2):** one score you choose when you add it; tap to open that score.
+- **Sleep (4x1):** last night's sleep score and time, and tonight's ideal bedtime.
+- **Daily stats (4x2):** steps, resting heart rate, blood oxygen and water. Tap water to add a drink.
+- **Water (2x1) and Water button (1x1):** as before.
+
+Health Connect only shares data while Health+ is open, so health widgets show the numbers from the last time you opened the app. When those are from an earlier day the widget says so.
+
+**Today dashboard:** tap Edit dashboard at the bottom of Today to show, hide and reorder cards: Scores, Daily insight, Daily stats, Sleep summary, Heart rate today, Activity, Hydration, Week at a glance, Latest workout, Ideal bedtime and Today's tags.
+
 ## Features
 - Water: animated water-drop progress toward a daily goal (default 3.5 L)
 - One-tap quick-add sizes (editable), custom amounts, undo, and a daily log

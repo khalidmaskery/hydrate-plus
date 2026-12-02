@@ -39,6 +39,7 @@
     hcache: null,
     journal: {},
     customTags: [],
+    dash: null,
     theme: 'auto',
     type: 'water',
     days: {},
@@ -47,7 +48,7 @@
 
   function sanitize(o) {
     const d = DEFAULTS();
-    if (!o || typeof o !== 'object') return d;
+    if (!o || typeof o !== 'object') o = {};
     if (Number.isFinite(o.goal) && o.goal >= 500 && o.goal <= 8000) d.goal = Math.round(o.goal);
     if ([0, 250, 500, 750, 1000].includes(o.bonus)) d.bonus = o.bonus;
     if (Array.isArray(o.presets) && o.presets.length === 4 && o.presets.every(n => Number.isFinite(n) && n >= 25 && n <= 2000)) d.presets = o.presets.map(Math.round);
@@ -100,6 +101,7 @@
         if (tags.length || note) d.journal[k] = { tags, note };
       });
     }
+    if (Array.isArray(o.dash)) d.dash = o.dash.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, on: x.on !== false }));
     if (Array.isArray(o.customTags)) d.customTags = o.customTags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 24)).slice(0, 40);
     if (['auto', 'light', 'dark'].includes(o.theme)) d.theme = o.theme;
     if (TYPES[o.type]) d.type = o.type;
@@ -122,13 +124,21 @@
       if ([45, 60, 90, 120, 150, 180].includes(r.every)) d.rem.every = r.every;
       d.rem.actions = r.actions !== false;
     }
+    {
+      const known = ['rings', 'insight', 'stats', 'sleepsum', 'hr', 'activity', 'water', 'week', 'workout', 'bedtime', 'tags'];
+      const defOn = { workout: false, bedtime: false };
+      const seen = {};
+      const list = (d.dash || []).filter(x => known.includes(x.id) && !seen[x.id] && (seen[x.id] = true));
+      known.forEach(id => { if (!seen[id]) list.push({ id, on: defOn[id] !== false }); });
+      d.dash = list;
+    }
     return d;
   }
 
   let S;
   function load() {
     try { const r = localStorage.getItem(KEY); if (r) return sanitize(JSON.parse(r)); } catch (e) { /* ignore */ }
-    return DEFAULTS();
+    return sanitize({});
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } queueWidget(); }
   S = load();
@@ -434,9 +444,10 @@
       return '<div class="card"><h3>Install on your phone</h3><p class="muted">' + (isIOS() ? 'Open this page in Safari, tap Share, then Add to Home Screen. Start logging after you open it from the home screen, because data saved in Safari does not carry over.' : 'Use your browser menu and choose Install app or Add to Home screen.') + '</p>' +
         '<div class="actions"><button class="btn" data-act="install-help">Show the steps</button></div></div>';
     }
-    return '<div class="card"><h3>Home-screen widget</h3><p class="muted">Add water from your home screen with one tap. The wave shows today\'s progress and matches the app.</p>' +
+    return '<div class="card"><h3>Home-screen widgets</h3><p class="muted">Build a dashboard on your phone\'s home screen. Widgets show the scores from the last time you opened Health+, because Health Connect only shares data while the app is open.</p>' +
+      '<div class="pins">' + [['scores', 'Scores', '4×2'], ['score', 'Single score', '2×2'], ['sleep', 'Sleep', '4×1'], ['stats', 'Daily stats', '4×2'], ['wide', 'Water', '2×1'], ['small', 'Water button', '1×1']].map(([k, n, z]) =>
+        '<button class="pin" data-act="pin" data-kind="' + k + '"><img src="widgets/' + k + '.png" alt=""><b>' + n + '</b><small>' + z + '</small></button>').join('') + '</div>' +
       '<div class="set"><div><div class="t">Widget button adds</div></div><select data-set="wml" aria-label="Widget amount">' + widgetOptions() + '</select></div>' +
-      '<div class="actions"><button class="btn" data-act="pin" data-kind="wide">Add 2×1 widget</button><button class="btn" data-act="pin" data-kind="small">Add 1×1 button</button></div>' +
       '<p class="muted" style="margin-top:10px">Or touch and hold an empty spot on the home screen, tap Widgets, and choose Health+.</p></div>';
   }
 
@@ -486,6 +497,7 @@
     main.innerHTML = back + views[ui.tab]();
     ui.sweep = false;
     main.scrollTop = top;
+    if (isNative()) setTimeout(healthPush, 0);
     main.dataset.tab = ui.tab;
     renderNav();
     if (ui.tab === 'today') {
@@ -776,41 +788,153 @@
     return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   }
 
+  /* ------------------------------------------------------------- dashboard */
+  const DASH = [
+    ['rings', 'Scores', 'Readiness, Sleep and Activity rings', true],
+    ['insight', 'Daily insight', 'What your scores mean for today', true],
+    ['stats', 'Daily stats', 'Steps, resting heart rate, blood oxygen and water', true],
+    ['sleepsum', 'Sleep summary', 'Last night and your bedtime tonight', true],
+    ['hr', 'Heart rate today', 'Hourly heart rate with the range', true],
+    ['activity', 'Activity', 'Steps toward your goal and inactive hours', true],
+    ['water', 'Hydration', 'Today\'s water with quick-add buttons', true],
+    ['week', 'Week at a glance', 'Last 7 days of each score', true],
+    ['workout', 'Latest workout', 'Your most recent session', false],
+    ['bedtime', 'Ideal bedtime', 'Your bedtime window on its own', false],
+    ['tags', 'Today\'s tags', 'Tag what might affect tonight\'s sleep', true]
+  ];
+  const DASH_NAME = Object.fromEntries(DASH.map(x => [x[0], x]));
+
+  function dashCards(R) {
+    const t = R.today, k = today(), d = R.map[k] || {}, y = R.map[addDays(k, -1)] || {};
+    const latestHr = () => { const xs = (S.hcache ? S.hcache.days : []).filter(x => isNum(x.restHr)); return xs.length ? xs[xs.length - 1].restHr : null; };
+    return {
+      rings: () => '<div class="rings3">' + [['ready', 'Readiness', t.ready], ['sleep', 'Sleep', t.sleep], ['act', 'Activity', t.act]].map(([id, n, sc]) =>
+        '<button class="r3" data-act="tab" data-tab="' + id + '">' + ringSvg(sc ? sc.score : null, id, 96, 7, n) + '<span class="rl">' + n + '</span><span class="rb ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</span></button>').join('') + '</div>',
+      insight: () => {
+        if (!connected()) return '';
+        const ins = R.insight();
+        return '<div class="card insight"><h2>' + ins.title + '</h2><p>' + ins.body + '</p></div>';
+      },
+      stats: () => {
+        const wt = dayTotal(S.days[k]), wg = dayGoal(k), rh = isNum(d.restHr) ? d.restHr : latestHr();
+        const o2 = isNum(d.spo2Avg) ? d.spo2Avg : null;
+        const tile = (cls, tab, label, val, pct) => '<button class="stile ' + cls + '" data-act="tab" data-tab="' + tab + '"><span class="sl"><i></i>' + label + '</span><b>' + val + '</b>' + (pct === null ? '' : '<span class="cbar ' + cls + '"><i style="width:' + Math.min(100, pct) + '%"></i></span>') + '</button>';
+        return '<div class="sgrid">' +
+          tile('act', 'act', 'Steps', isNum(d.steps) ? fmtMl(d.steps) : '–', isNum(d.steps) ? d.steps / S.health.stepGoal * 100 : null) +
+          tile('heart', 'ready', 'Resting HR', isNum(rh) ? Math.round(rh) + '<small> bpm</small>' : '–', null) +
+          tile('heart', 'ready', 'Blood oxygen', isNum(o2) ? Math.round(o2) + '<small>%</small>' : '–', null) +
+          tile('water', 'today', 'Water', fmtL(wt) + '<small> L</small>', wt / wg * 100) + '</div>';
+      },
+      sleepsum: () => {
+        if (!isNative()) return '';
+        const bt = R.idealBedtime(), sc = t.sleep;
+        return '<button class="card sleepsum" data-act="tab" data-tab="sleep">' + ringSvg(sc ? sc.score : null, 'sleep', 76, 6, 'Sleep score') +
+          '<span class="rc-t"><small>Last night</small><b class="big3">' + (isNum(d.sleepMin) ? hm(d.sleepMin) : '–') + '</b>' +
+          '<small>' + (isNum(d.sleepStartMs) ? clock(d.sleepStartMs) + ' to ' + clock(d.sleepEndMs) : 'No sleep recorded yet') + '</small>' +
+          '<span class="bt">Bedtime tonight ' + bt.from + ' to ' + bt.to + '</span></span><span class="chev">›</span></button>';
+      },
+      bedtime: () => {
+        if (!isNative()) return '';
+        const bt = R.idealBedtime(), eve = new Date().getHours() >= 17;
+        return '<button class="card rowcard" data-act="tab" data-tab="sleep"><span class="ti sleep"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.sleep + '</svg></span><span class="rc-t"><b>' + (eve ? 'Bedtime tonight' : 'Your ideal bedtime') + '</b><small>' + bt.from + ' to ' + bt.to + (bt.basis === 'good' ? ', based on your best nights' : ', from your target') + '</small></span><span class="chev">›</span></button>';
+      },
+      hr: () => (d.hrHourly ? '<div class="card"><div class="row"><h3>Heart rate today</h3><span class="muted">' + (isNum(d.restHr) ? 'Resting ' + Math.round(d.restHr) + ' bpm' : '') + '</span></div>' + hrDayChart(d.hrHourly, d.restHr) +
+        '<p class="muted small">Hourly average with the range. Lowest ' + (isNum(d.hrMin) ? d.hrMin : '–') + ', highest ' + (isNum(d.hrMax) ? d.hrMax : '–') + ' bpm.</p></div>' : ''),
+      activity: () => {
+        if (!isNum(d.steps)) return '';
+        const hs = R.hourStats(k), pct = Math.min(100, d.steps / S.health.stepGoal * 100);
+        return '<button class="card actcard" data-act="tab" data-tab="act"><div class="row"><h3>Activity</h3><span class="chev">›</span></div>' +
+          '<div class="big2">' + fmtMl(d.steps) + '<small> of ' + fmtMl(S.health.stepGoal) + ' steps</small></div><span class="cbar act"><i style="width:' + pct + '%"></i></span>' +
+          '<p class="muted small">' + (hs ? (hs.alerts ? hs.alerts + ' inactive hour' + (hs.alerts > 1 ? 's' : '') + ' so far. ' : 'No long sitting spells so far. ') : '') + (isNum(d.exMin) && d.exMin ? d.exMin + ' min of exercise.' : '') + '</p></button>';
+      },
+      water: () => {
+        const wt = dayTotal(S.days[k]), wg = dayGoal(k), wp = Math.min(100, wt / wg * 100);
+        return '<section class="card wsub scope-water"><div class="row"><h3>Hydration</h3><button class="link" data-act="tab" data-tab="today">Open ›</button></div>' +
+          '<div class="big2">' + fmtL(wt) + '<small> of ' + fmtL(wg) + ' L</small></div>' +
+          '<div class="wbar" role="img" aria-label="' + Math.round(wp) + ' percent of today\'s water goal"><i style="width:' + wp + '%"></i></div>' +
+          '<div class="quick">' + S.presets.map(ml => '<button class="qbtn" data-act="add" data-ml="' + ml + '">+' + ml + '<small>ml</small></button>').join('') + '</div></section>';
+      },
+      week: () => {
+        if (!connected()) return '';
+        const rows = [['ready', 'Readiness'], ['sleep', 'Sleep'], ['act', 'Activity']].map(([m, n]) => {
+          const ser = R.series(m, 8).slice(0, 7), vals = ser.map(x => x.v), nums = vals.filter(isNum);
+          if (!nums.length) return '';
+          const avg = Math.round(nums.reduce((a, b) => a + b, 0) / nums.length);
+          return '<div class="wk ' + m + '"><span class="wn">' + n + '</span><span class="wb">' + vals.map(v => '<i class="' + HE().bandOf(v) + '" style="height:' + (isNum(v) ? Math.max(8, v) : 4) + '%"></i>').join('') + '</span><b>' + avg + '</b></div>';
+        }).join('');
+        return rows ? '<button class="card week" data-act="tab" data-tab="trends"><div class="row"><h3>Week at a glance</h3><span class="muted small">7-day average</span></div>' + rows + '</button>' : '';
+      },
+      workout: () => {
+        if (!connected()) return '';
+        const w = R.workouts(addDays(k, -29), k)[0];
+        return '<div class="card"><div class="row"><h3>Latest workout</h3><button class="link" data-act="tab" data-tab="workouts">All ›</button></div>' + (w ? workoutRow(w) : '<p class="muted">No workouts in the last 30 days.</p>') + '</div>';
+      },
+      tags: () => {
+        const jt = (S.journal[k] && S.journal[k].tags) || [];
+        return '<div class="card"><div class="row"><h3>Today\'s tags</h3><button class="link" data-act="tab" data-tab="journal">Journal ›</button></div><p class="muted small">Tag what might affect tonight\'s sleep. Health+ learns which tags matter for you.</p>' +
+          '<div class="tags">' + allTags().slice(0, 8).map(tg => '<button class="tag' + (jt.includes(tg) ? ' on' : '') + '" data-act="tag" data-k="' + k + '" data-t="' + esc(tg) + '">' + esc(tg) + '</button>').join('') + '</div></div>';
+      }
+    };
+  }
+
   function vHome() {
-    const R = E(), t = R.today, k = today(), d = R.map[k];
+    const R = E();
     let out = topBar(greeting(), new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + (connected() && S.hcache && S.hcache.at ? '. Synced ' + ago(S.hcache.at) : ''), refreshBtn());
     out += statusCards();
-    out += '<div class="rings3">' + [['ready', 'Readiness', t.ready], ['sleep', 'Sleep', t.sleep], ['act', 'Activity', t.act]].map(([id, n, sc]) =>
-      '<button class="r3" data-act="tab" data-tab="' + id + '">' + ringSvg(sc ? sc.score : null, id, 96, 7, n) + '<span class="rl">' + n + '</span><span class="rb ' + HE().bandOf(sc ? sc.score : null) + '">' + HE().labelOf(sc ? sc.score : null) + '</span></button>').join('') + '</div>';
-    if (connected()) {
-      const ins = R.insight();
-      out += '<div class="card insight"><h2>' + ins.title + '</h2><p>' + ins.body + '</p></div>';
-    }
-    const bt = R.idealBedtime();
-    if (connected() || isNative()) {
-      const eve = new Date().getHours() >= 17;
-      out += '<button class="card rowcard" data-act="tab" data-tab="sleep"><span class="ti sleep"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.sleep + '</svg></span><span class="rc-t"><b>' + (eve ? 'Bedtime tonight' : 'Your ideal bedtime') + '</b><small>' + bt.from + ' to ' + bt.to + (bt.basis === 'good' ? ', based on your best nights' : ', from your target') + '</small></span><span class="chev">›</span></button>';
-    }
-    if (d && d.hrHourly) {
-      out += '<div class="card"><div class="row"><h3>Heart rate today</h3><span class="muted">' + (isNum(d.restHr) ? 'Resting ' + Math.round(d.restHr) + ' bpm' : '') + '</span></div>' + hrDayChart(d.hrHourly, d.restHr) +
-        '<p class="muted small">Hourly average with the range. Lowest ' + (isNum(d.hrMin) ? d.hrMin : '–') + ', highest ' + (isNum(d.hrMax) ? d.hrMax : '–') + ' bpm.</p></div>';
-    }
-    if (d && isNum(d.steps)) {
-      const hs = R.hourStats(k), pct = Math.min(100, d.steps / S.health.stepGoal * 100);
-      out += '<button class="card actcard" data-act="tab" data-tab="act"><div class="row"><h3>Activity</h3><span class="chev">›</span></div>' +
-        '<div class="big2">' + fmtMl(d.steps) + '<small> of ' + fmtMl(S.health.stepGoal) + ' steps</small></div><span class="cbar act"><i style="width:' + pct + '%"></i></span>' +
-        '<p class="muted small">' + (hs ? (hs.alerts ? hs.alerts + ' inactive hour' + (hs.alerts > 1 ? 's' : '') + ' so far. ' : 'No long sitting spells so far. ') : '') + (isNum(d.exMin) && d.exMin ? d.exMin + ' min of exercise.' : '') + '</p></button>';
-    }
-    const wt = dayTotal(S.days[k]), wg = dayGoal(k), wp = Math.min(100, wt / wg * 100);
-    out += '<section class="card wsub scope-water"><div class="row"><h3>Hydration</h3><button class="link" data-act="tab" data-tab="today">Open ›</button></div>' +
-      '<div class="big2">' + fmtL(wt) + '<small> of ' + fmtL(wg) + ' L</small></div>' +
-      '<div class="wbar" role="img" aria-label="' + Math.round(wp) + ' percent of today\'s water goal"><i style="width:' + wp + '%"></i></div>' +
-      '<div class="quick">' + S.presets.map(ml => '<button class="qbtn" data-act="add" data-ml="' + ml + '">+' + ml + '<small>ml</small></button>').join('') + '</div></section>';
-    const jt = (S.journal[k] && S.journal[k].tags) || [];
-    out += '<div class="card"><div class="row"><h3>Today\'s tags</h3><button class="link" data-act="tab" data-tab="journal">Journal ›</button></div><p class="muted small">Tag what might affect tonight\'s sleep. Health+ learns which tags matter for you.</p>' +
-      '<div class="tags">' + allTags().slice(0, 8).map(tg => '<button class="tag' + (jt.includes(tg) ? ' on' : '') + '" data-act="tag" data-k="' + k + '" data-t="' + esc(tg) + '">' + esc(tg) + '</button>').join('') + '</div></div>';
+    const cards = dashCards(R);
+    S.dash.forEach(x => { if (x.on && cards[x.id]) out += cards[x.id](); });
+    out += '<div class="actions dash-edit"><button class="btn" data-act="dash-edit">Edit dashboard</button></div>';
     out += installBanner();
     return out;
+  }
+
+  function sheetDash() {
+    const n = S.dash.length;
+    openSheet('<h2>Edit dashboard</h2><p class="muted">Choose the cards on Today and their order.</p><div class="dlist">' + S.dash.map((x, i) => {
+      const meta = DASH_NAME[x.id];
+      return '<div class="drow' + (x.on ? '' : ' off') + '"><div class="dt"><b>' + meta[1] + '</b><small>' + meta[2] + '</small></div>' +
+        '<button class="dm" data-act="dash-move" data-i="' + i + '" data-d="-1" aria-label="Move ' + meta[1] + ' up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button class="dm" data-act="dash-move" data-i="' + i + '" data-d="1" aria-label="Move ' + meta[1] + ' down"' + (i === n - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<label class="switch"><input type="checkbox" data-set="dash-on" data-i="' + i + '"' + (x.on ? ' checked' : '') + ' aria-label="Show ' + meta[1] + '"><i></i></label></div>';
+    }).join('') + '</div><div class="actions"><button class="btn ghost" data-act="dash-reset">Reset</button><button class="btn primary" data-act="close">Done</button></div>');
+  }
+
+  /* ---------------------------------------------------- health widget data */
+  let lastHealthSnap = '';
+  function healthPush() {
+    const b = HB();
+    if (!b || typeof b.setHealth !== 'function' || !connected()) return;
+    const R = E(), t = R.today, k = today(), d = R.map[k] || {};
+    const sc = x => (x ? { s: x.score, l: HE().labelOf(x.score) } : null);
+    const xs = (S.hcache ? S.hcache.days : []).filter(x => isNum(x.restHr));
+    const bt = R.idealBedtime();
+    const sleep = sc(t.sleep) || (isNum(d.sleepMin) ? {} : null);
+    if (sleep && isNum(d.sleepMin)) { sleep.min = d.sleepMin; if (isNum(d.sleepStartMs)) { sleep.from = clock(d.sleepStartMs); sleep.to = clock(d.sleepEndMs); } }
+    const snap = {
+      date: k, ready: sc(t.ready), sleep, act: sc(t.act),
+      steps: isNum(d.steps) ? d.steps : undefined, stepGoal: S.health.stepGoal,
+      restHr: isNum(d.restHr) ? Math.round(d.restHr) : xs.length ? Math.round(xs[xs.length - 1].restHr) : undefined,
+      spo2: isNum(d.spo2Avg) ? d.spo2Avg : undefined, bedFrom: bt.from, bedTo: bt.to
+    };
+    const json = JSON.stringify(snap);
+    if (json === lastHealthSnap) return;
+    lastHealthSnap = json;
+    try { b.setHealth({ data: json }); } catch (e) { /* ignore */ }
+  }
+
+  /** A widget tap can ask for a specific tab. */
+  async function takeWidgetTab() {
+    const b = HB();
+    if (!b || typeof b.consumeTab !== 'function') return;
+    try {
+      const r = await b.consumeTab();
+      const ok = ['home', 'ready', 'sleep', 'act', 'today', 'trends'];
+      if (r && ok.includes(r.tab) && !ui.sheet) {
+        ui.tab = r.tab; ui.sweep = true;
+        if (MAIN_TABS.includes(r.tab)) ui.sel[r.tab] = 0;
+        render(); $('#main').scrollTop = 0;
+      }
+    } catch (e) { /* ignore */ }
   }
 
   /* -------------------------------------------------------------- readiness */
@@ -1195,6 +1319,14 @@
         save(); render(); break;
       }
       case 'tag-new': sheetNewTag(); break;
+      case 'dash-edit': sheetDash(); break;
+      case 'dash-move': {
+        const i = Number(el.dataset.i), j = i + Number(el.dataset.d);
+        if (j < 0 || j >= S.dash.length) break;
+        const a = S.dash.slice(); const t = a[i]; a[i] = a[j]; a[j] = t; S.dash = a;
+        save(); render(); sheetDash(); break;
+      }
+      case 'dash-reset': S.dash = sanitize({}).dash; save(); render(); sheetDash(); toast('Dashboard reset'); break;
       case 'tag-save': {
         const v = ($('#tg-n').value || '').trim().slice(0, 24);
         if (!v) { toast('Enter a name for the tag'); break; }
@@ -1247,7 +1379,7 @@
       }
       case 'reset': {
         if (el.dataset.sure) {
-          S = DEFAULTS(); save(); await cancelAll(); applyTheme(); render(); toast('All data erased');
+          S = sanitize({}); save(); await cancelAll(); applyTheme(); render(); toast('All data erased');
         } else {
           el.dataset.sure = '1'; el.textContent = 'Tap again to erase everything';
           setTimeout(() => { if (el.isConnected) { delete el.dataset.sure; el.textContent = 'Erase all data'; } }, 3500);
@@ -1316,6 +1448,11 @@
         if (ok) S.health = clean; else toast('That value is outside the allowed range');
         save(); render(); break;
       }
+      case 'dash-on': {
+        const i = Number(el.dataset.i);
+        if (S.dash[i]) { S.dash[i].on = el.checked; save(); render(); }
+        break;
+      }
       case 'jnote': {
         const k = el.dataset.k, j = S.journal[k] || { tags: [], note: '' };
         j.note = el.value.slice(0, 1000);
@@ -1350,7 +1487,7 @@
   }
   setInterval(tick, 60000);
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible') { await widgetPull(); await refreshPerm(); tick(); if (ui.tab === 'remind' && !ui.sheet) render(); if (healthTab() && !ui.sheet) hcRefresh(); }
+    if (document.visibilityState === 'visible') { await widgetPull(); await refreshPerm(); tick(); if (ui.tab === 'remind' && !ui.sheet) render(); if (healthTab() && !ui.sheet) hcRefresh(); await takeWidgetTab(); }
   });
 
   applyTheme();
@@ -1358,6 +1495,7 @@
   setupNative().then(() => { if (ui.tab === 'remind') render(); });
   widgetPull();
   hcRefresh();
+  takeWidgetTab();
   if (!isNative() && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* ignore */ }); });
   }
