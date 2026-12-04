@@ -1,0 +1,22 @@
+# Render Blueprint: hosts the Health+ web app (PWA) as a free static site.
+services:
+  - type: web
+    name: health-plus
+    runtime: static
+    branch: main
+    buildCommand: ""
+    staticPublishPath: ./www
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - www/**
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /manifest.webmanifest
+        name: Content-Type
+        value: application/manifest+json
